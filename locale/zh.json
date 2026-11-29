@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "BMAD 任务编排",
+    "description": "每个远程任务自动建一个本地项目，用 BMAD 或 bmad-loop 推进，并在侧栏面板汇总所有项目进度。",
+    "detail": "docs/DETAIL.md"
+  }
+}

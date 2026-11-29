@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "BMAD task orchestrator",
+    "description": "Creates one local project per remote task, drives it with BMAD or bmad-loop, and summarises every project's progress in a sidebar panel.",
+    "detail": "docs/DETAIL.md"
+  }
+}

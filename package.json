@@ -1,0 +1,44 @@
+{
+  "name": "dsh-bmad-orchestrator",
+  "version": "0.10.1",
+  "type": "module",
+  "description": "One local project per task, driven by bundled BMAD v7 with no external coding CLI and no separate skill install, plus a sidebar panel for every project.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "skills",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "test:integration": "node scripts/integration.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/store.js && node --check lib/scaffold.js && node --check lib/taskfile.js && node --check lib/progress.js && node --check lib/dshloop.js && node --check lib/server.js && node --check lib/loop.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}
