@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 — scale features from bmad-loop
+
+- **Plateau defer (`deferOnExhausted`, default on)**: after `maxAttempts`, the ticket is marked `blocked` through `tickets.py`, recorded in `run.deferred`, its attempt counter reset, and the run continues with the next ticket. `maxDeferred` (default 5) pauses when many tickets fail in a row (systemic failure). The panel shows `跳过 N`.
+- **Review gate (`review: required`)**: checkpoint refuses to commit without a `review` argument, spends an attempt on each miss, and pauses after `maxAttempts` instead of looping forever.
+- **Paused runs keep their history**: a paused run without `current` (blocked-only, refine-only) is resumed by picking the next ticket, not overwritten by a fresh run.
+- **The ticket cap inspects the remainder**: reaching `maxTickets` pauses when blocked/refine/more-ready work remains; only an actually empty tree closes the project as done.
+- **Stop takes the project lock**; finish refuses archived/blocked/refined projects; archive records `previousStatus` and `bmad_task_unarchive` restores it.
+- **Init preflights `uv` and `git`** before creating anything; scaffold writes a real `.gitignore` (`_bmad/`, env files, caches).
+- Tests: 95 pass; integration passes.
+
 ## 0.10.1 — marketplace review fixes
 
 - **Package is publishable**: removed `"private": true`; added `license`, `engines`, and `skills/` to `files` (without it the bundled tree would not ship).

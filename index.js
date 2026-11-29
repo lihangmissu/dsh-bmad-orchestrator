@@ -57,6 +57,7 @@ function resolveConfig(config) {
     verifyCommands,
     maxTickets: positive(config?.maxTickets, 5),
     maxAttempts: positive(config?.maxAttempts, 2),
+    maxDeferred: positive(config?.maxDeferred, 5),
     worker: config?.worker === 'self' ? 'self' : 'subagent',
     review: config?.review === 'required' ? 'required' : 'off',
     deferOnExhausted: config?.deferOnExhausted !== false,
@@ -295,6 +296,36 @@ export function apply(ctx, rawConfig) {
       if (decision.action === 'inconsistent') {
         return '该 run 处于不一致状态（running 但没有当前 ticket，通常是上次崩溃留下的）。先 bmad_loop_stop 清理，再重新开始。'
       }
+      if (decision.action === 'resume-empty') {
+        const run = decision.run
+        const picked = await pickTicket(task)
+        if (picked.failed === true) return picked.error
+        if (picked.empty === true) {
+          run.status = 'paused'
+          run.failed = picked.reason
+          writeRun(task.path, run, { event: 'paused', reason: picked.reason })
+          await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return [picked.reason, '已保留原 run 记录；处理后再 bmad_loop_start。', runSummary(run)].join('\n')
+        }
+        const git = await gitState(task.path)
+        const dirtyProblem = startDirtyProblem(git, config)
+        if (dirtyProblem !== undefined) return dirtyProblem
+        run.status = 'running'
+        delete run.failed
+        delete run.finishedAt
+        run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title)
+        writeRun(task.path, run, { event: 'resume-empty', ticket: picked.ticket.ref })
+        await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
+        return [
+          `继续 run ${run.id}（已完成 ${run.completed.length}/${run.maxTickets}）的 ticket ${picked.ticket.ref}。`,
+          '',
+          renderDelegation(task, run, picked.ticket, { worker: config.worker }),
+          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+          '',
+          '---',
+          runSummary(run),
+        ].join('\n')
+      }
       if (decision.action === 'resume') {
         const run = decision.run
         const listing = await nextTickets(task.path, skillsRoot)
@@ -405,8 +436,23 @@ export function apply(ctx, rawConfig) {
         writeRun(task.path, run, { event: 'checkpoint-failed', ticket: ref, attempts, problems })
         if (exhausted && config.deferOnExhausted) {
           // bmad-loop plateaus a story instead of stopping the whole run.
+          if ((run.deferred?.length ?? 0) >= config.maxDeferred) {
+            run.status = 'paused'
+            run.failed = `已连续跳过 ${config.maxDeferred} 张票，疑似系统性失败（verify/环境），先排查再继续。`
+            writeRun(task.path, run, { event: 'paused', reason: run.failed })
+            await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+            return [run.failed, runSummary(run)].join('\n')
+          }
           const marked = await markTicket(task.path, skillsRoot, ref, 'blocked', { blocked: run.failed })
-          if (marked.ok) {
+          if (!marked.ok) {
+            run.status = 'paused'
+            run.failed = `tickets.py mark blocked 失败：${marked.error ?? JSON.stringify(marked.data)}`
+            writeRun(task.path, run, { event: 'defer-failed', ticket: ref, reason: run.failed })
+            await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+            return [run.failed, '已暂停；修复 board 后再 bmad_loop_start。', runSummary(run)].join('\n')
+          }
+          {
+            delete run.attempts[ref]
             run.deferred = [...(run.deferred ?? []), {
               ref, title: run.current?.title ?? null, at: new Date().toISOString(), reason: run.failed,
             }]
@@ -457,8 +503,19 @@ export function apply(ctx, rawConfig) {
 
       const review = typeof args.review === 'string' ? args.review.trim() : ''
       if (config.review === 'required' && review.length === 0) {
+        delete run.failed
+        const attempts = (run.attempts[ref] ?? 0) + 1
+        run.attempts[ref] = attempts
+        if (attempts >= config.maxAttempts) {
+          run.status = 'paused'
+          run.failed = 'review=required，但多次 checkpoint 都没有提供评审结论。'
+          writeRun(task.path, run, { event: 'review-missing', ticket: ref, attempts })
+          await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return [run.failed, '先跑 bmad-code-review（quick），再 bmad_loop_start 继续。', runSummary(run)].join('\n')
+        }
+        writeRun(task.path, run, { event: 'review-pending', ticket: ref, attempts })
         return [
-          `ticket ${ref} 的工作已通过机械校验，但 review=required。`,
+          `ticket ${ref} 的工作已通过机械校验，但 review=required（第 ${attempts}/${config.maxAttempts} 次提醒）。`,
           '先跑 bmad-code-review（quick），把结论摘要作为 review 参数再次调用 bmad_loop_checkpoint。',
         ].join('\n')
       }
@@ -499,11 +556,23 @@ export function apply(ctx, rawConfig) {
       writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: review.length > 0 ? review : null })
 
       if (run.completed.length >= run.maxTickets) {
-        run.status = 'done'
-        run.finishedAt = new Date().toISOString()
-        writeRun(task.path, run, { event: 'run-done', reason: 'max-tickets' })
-        await patchTask(task.id, { status: 'done', sessionId: exec.agent?.id ?? task.sessionId ?? null })
-        return [`本轮达到 ticket 上限（${run.maxTickets}），已收尾。`, runSummary(run)].join('\n')
+        const left = await pickTicket(task)
+        if (left.empty === true && left.blocked !== true && left.refine !== true) {
+          run.status = 'done'
+          run.finishedAt = new Date().toISOString()
+          writeRun(task.path, run, { event: 'run-done', reason: 'max-tickets' })
+          await patchTask(task.id, { status: 'done', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return [`本轮达到 ticket 上限（${run.maxTickets}），没有剩余票，已收尾。`, runSummary(run)].join('\n')
+        }
+        run.status = 'paused'
+        run.failed = left.empty ? left.reason : `本轮达到上限（${run.maxTickets}），还有可开工的票，下次继续。`
+        writeRun(task.path, run, { event: 'paused', reason: run.failed })
+        await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+        return [
+          `本轮达到 ticket 上限（${run.maxTickets}），已暂停。`,
+          run.failed,
+          runSummary(run),
+        ].join('\n')
       }
 
       const picked = await pickTicket(task)
@@ -601,18 +670,22 @@ export function apply(ctx, rawConfig) {
     async execute(args) {
       const task = await getTask(args.taskId)
       if (task === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
-      const run = readRun(task.path)
-      if (run === undefined) return '没有可停止的 loop。'
       const archived = archivedProblem(task)
       if (archived !== undefined) return archived
-      if (run.status === 'done' || run.status === 'stopped') return `该 run 已 ${run.status}，无需停止。`
-      const stoppedRef = run.current?.ref ?? null
-      run.status = 'stopped'
-      run.finishedAt = new Date().toISOString()
-      run.current = undefined
-      writeRun(task.path, run, { event: 'stopped', ticket: stoppedRef, reason: args.reason ?? null })
-      if (task.status !== 'done') await patchTask(task.id, { status: 'stopped' })
-      return `已停止${stoppedRef ? `（ticket ${stoppedRef} 未标记）` : ''}。\n${runSummary(run)}`
+      const release = acquireProject(task.path)
+      if (release === undefined) return '该项目已有一次 loop 切换在进行，请稍后再试。'
+      try {
+        const run = readRun(task.path)
+        if (run === undefined) return '没有可停止的 loop。'
+        if (run.status === 'done' || run.status === 'stopped') return `该 run 已 ${run.status}，无需停止。`
+        const stoppedRef = run.current?.ref ?? null
+        run.status = 'stopped'
+        run.finishedAt = new Date().toISOString()
+        run.current = undefined
+        writeRun(task.path, run, { event: 'stopped', ticket: stoppedRef, reason: args.reason ?? null })
+        if (task.status !== 'done') await patchTask(task.id, { status: 'stopped' })
+        return `已停止${stoppedRef ? `（ticket ${stoppedRef} 未标记）` : ''}。\n${runSummary(run)}`
+      } finally { release() }
     },
   }))
 
@@ -665,9 +738,23 @@ export function apply(ctx, rawConfig) {
       if (task === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
       const run = readRun(task.path)
       if (run?.status === 'running') throw new ToolArgsError(['loop 还在运行，先 bmad_loop_stop 再归档。'])
-      const updated = await patchTask(args.taskId, { status: 'archived' })
+      const updated = await patchTask(args.taskId, { status: 'archived', previousStatus: task.status })
       if (updated === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
       return `任务 ${updated.id} 已归档，面板不再显示；项目文件仍在 ${updated.path}。`
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'bmad_task_unarchive',
+    description: 'Restore an archived task to the status it had before archiving.',
+    parameters: { taskId: { type: 'string', required: true, description: 'Task id returned by bmad_task_init.' } },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args) {
+      const task = await getTask(args.taskId)
+      if (task === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
+      if (task.status !== 'archived') return '该任务没有归档。'
+      const restored = await patchTask(task.id, { status: task.previousStatus ?? 'created' })
+      return `任务 ${restored.id} 已恢复为 ${restored.status}。`
     },
   }))
 
@@ -682,8 +769,14 @@ export function apply(ctx, rawConfig) {
     async execute(args) {
       const current = await getTask(args.taskId)
       if (current === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
+      const archived = archivedProblem(current)
+      if (archived !== undefined) return archived
       const run = readRun(current.path)
       if (run?.status === 'running') throw new ToolArgsError(['loop 还在运行，先 bmad_loop_stop 再标记完成。'])
+      const left = await pickTicket(current)
+      if (left.empty === true && (left.blocked === true || left.refine === true)) {
+        throw new ToolArgsError([`${left.reason} 先处理这些票，或显式说明后再收尾。`])
+      }
       const updated = await patchTask(args.taskId, { status: 'done', summary: args.summary })
       if (updated === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
       let note

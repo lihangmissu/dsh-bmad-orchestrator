@@ -224,7 +224,7 @@ window.__ModuleLoader__.load({
             progress.planned ? `${progress.done}/${progress.total}` : '未规划'),
         ]),
         h('div', { key: 'meta', style: { display: 'flex', gap: 8, fontSize: 11, color: T.desc, flexWrap: 'wrap' } }, [
-          loop.status ? h('span', { key: 'l' }, `loop ${loop.count ?? 0}/${loop.max ?? '?'} · ${loop.status}`) : null,
+          loop.status ? h('span', { key: 'l' }, `loop ${loop.count ?? 0}/${loop.max ?? '?'} · ${loop.status}${loop.deferred ? ` · 跳过 ${loop.deferred}` : ''}`) : null,
           project.currentTicket ? h('span', { key: 'c' }, `当前 ${project.currentTicket}`) : null,
         ]),
       ])
@@ -434,7 +434,7 @@ window.__ModuleLoader__.load({
 
         tab === 'run' ? h('div', { key: 'rn', style: { display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 } }, [
           h('div', { key: 's', style: { color: run.status === 'done' ? T.ok : run.status === 'paused' ? T.warn : T.desc } },
-            `运行状态：${run.status ?? '未启动'} · 完成 ${run.count ?? 0}/${run.max ?? '?'}${run.current ? ` · 当前 ${run.current}` : ''}`),
+            `运行状态：${run.status ?? '未启动'} · 完成 ${run.count ?? 0}/${run.max ?? '?'}${run.current ? ` · 当前 ${run.current}` : ''}${run.deferred ? ` · 跳过 ${run.deferred}` : ''}`),
           run.failed ? h('div', { key: 'f', style: { color: T.danger } }, `失败原因：${run.failed}`) : null,
           Object.keys(run.attempts ?? {}).length > 0
             ? h('div', { key: 'at', style: { color: T.desc } }, `尝试：${Object.entries(run.attempts).map(([ref, n]) => `${ref}×${n}`).join(' · ')}`)

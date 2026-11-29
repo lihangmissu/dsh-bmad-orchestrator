@@ -43,7 +43,10 @@ In the profile patch (`cordis.patch.yml` of this bundle), under the `bmad-orches
 | `bmadSkillPath` | the bundled `skills/bmad` | BMAD skill used for `_bmad/` and `tickets.py`; set it to override |
 | `verifyCommands` | `[]` | Commands run at every checkpoint |
 | `maxTickets` | `5` | Tickets per loop run |
-| `maxAttempts` | `2` | Failed checkpoints before the run pauses |
+| `maxAttempts` | `2` | Failed checkpoints before a ticket is paused or deferred |
+| `deferOnExhausted` | `true` | Mark the exhausted ticket blocked and continue with the next one |
+| `maxDeferred` | `5` | Consecutive deferrals before the run pauses (systemic failure) |
+| `review` | `off` | `required` makes checkpoint demand a `bmad-code-review` conclusion |
 
 ## Verify
 

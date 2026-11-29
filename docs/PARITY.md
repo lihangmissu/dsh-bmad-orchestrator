@@ -33,11 +33,11 @@
 
 | bmad-loop 能力 | 为什么还没做 | 计划 |
 |---|---|---|
-| Fresh-context review 阶段（有界重审） | 需要"dev → review"两阶段状态机和可机械判定的评审产物 | 0.6 重点 |
-| Plateau-defer（用尽预算的票搁置、继续下一张） | 目前是暂停整轮；需要"跳过并记录"的语义 | 0.6 |
+| Fresh-context review 阶段（有界重审） | 已实现 `review: required` 门禁：checkpoint 必须有评审结论，缺失计一次尝试；但评审本身由编排会话调用 `bmad-code-review`，不是插件拉起独立会话 | 可扩展为真子 agent |
+| Plateau-defer（用尽预算的票搁置、继续下一张） | 已实现（0.11.0）：标记 blocked、记录 deferred、重置尝试、继续下一张；`maxDeferred` 防系统性失败 | 完成 |
 | Attempt preservation（失败尝试存 ref） | 需要 `git stash create` + refs 策略 | 0.6 |
 | Human-only actions（awaiting-operator + confirm） | 目前靠 `ask_user_question` 当场问 | 0.6 |
-| Deferred-work ledger + sweep | 依赖评审阶段先落地 | 0.7 |
+| Deferred-work ledger + sweep | 只有 `run.deferred` 列表，没有可 triage 的台账 | 0.7 |
 | Gate（per-epic / plan approval） | ticket 的 `plan_checkpoint` 已读入提示，但未真正暂停 | 0.6 |
 | Token 预算（按成本加权） | DSH 插件侧未暴露每次请求的用量 | 观察 |
 | Worktree 隔离 | 我们的模型是"一任务一仓库"，隔离已经在项目级；顺序执行也没有并行合并需求。worktree 会带来分支生命周期、合并冲突、清理和子 agent cwd 绑定，收益低于成本 | 只有在"同一仓库并行跑多张票"或"循环运行时用户还要在主检出上干活"时才重新评估 |

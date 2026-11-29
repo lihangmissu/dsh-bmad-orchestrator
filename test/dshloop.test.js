@@ -132,6 +132,7 @@ test('a paused run resumes instead of being overwritten', () => {
   assert.equal(resumed.run.completed.length, 0)
   assert.equal(startDecision(baseRun({ status: 'done' })).action, 'fresh')
   assert.equal(startDecision(undefined).action, 'fresh')
+  assert.equal(startDecision({ status: 'paused', completed: [] }).action, 'resume-empty')
 })
 
 test('a ticket read separates "nothing to do" from "could not read"', () => {
