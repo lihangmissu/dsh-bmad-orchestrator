@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0 — production hardening
+
+- **Two modes, explicit**: `bmad` (interactive, normal BMAD v7 planning/build) and `loop` (unattended) share the same project, panel and registry; README now states which to choose.
+- **Container roots are not empty**: `program`/multi-initiative parent answers from `tickets.py next` are refused with an actionable message instead of closing the project as done.
+- **Human gate**: tickets flagged `hitl` or `plan_checkpoint` pause the run as `awaiting-operator`; `bmad_loop_start`/`bmad_loop_checkpoint` accept `approvePlan: true` to proceed. The panel shows 等待确认.
+- **Cross-process lock**: `acquireProject` now also takes a lock file under the run state (pid + timestamp, 6 h stale recovery), so two DSH processes cannot commit the same project simultaneously.
+- **Loopback-only API**: both panel routes reject non-loopback `Host` headers (403), hardening the read-only HTTP surface.
+- Tests: 105 pass; integration passes.
+
 ## 0.11.0 — scale features from bmad-loop
 
 - **Plateau defer (`deferOnExhausted`, default on)**: after `maxAttempts`, the ticket is marked `blocked` through `tickets.py`, recorded in `run.deferred`, its attempt counter reset, and the run continues with the next ticket. `maxDeferred` (default 5) pauses when many tickets fail in a row (systemic failure). The panel shows `跳过 N`.

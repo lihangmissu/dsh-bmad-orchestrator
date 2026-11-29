@@ -120,6 +120,12 @@ test('a JSON null run file does not break the detail', async () => {
   assert.equal(view.code, 200)
 })
 
+test('the route refuses a non-loopback Host header', async () => {
+  const denied = await call(overviewRoute, { method: 'GET', headers: { host: 'evil.example.com' } })
+  assert.equal(denied.code, 403)
+  assert.match(denied.body, /loopback/)
+})
+
 test('deferred tickets are reported by the detail route', async () => {
   const dir = join(root, 'deferred-run')
   await mkdir(dir, { recursive: true })

@@ -13,6 +13,13 @@ A DeepSeek Harness plugin that turns a task into its own local project, drives i
 
 No external coding CLI, no terminal multiplexer, no duplicate credentials: the executor is the DSH agent itself.
 
+## Two modes, one project
+
+- **bmad** — normal BMAD v7 development: Sofia plans, `bmad-build` / `bmad-build-auto` implement, the panel follows tickets. Nothing forces the loop.
+- **loop** — unattended: the loop picks the next ready ticket, a fresh subagent builds it, the checkpoint verifies and commits, and stuck tickets are deferred. `review: required` adds a review gate, `approvePlan` releases HITL tickets.
+
+Pick per project with `bmad_task_init({ mode })`; both share the registry, panel and `tickets.py`.
+
 ## Before you install
 
 - DSH desktop or web with the plugin loader and skill registry (`0.2.2-rc.5` or newer).
@@ -51,7 +58,7 @@ In the profile patch (`cordis.patch.yml` of this bundle), under the `bmad-orches
 ## Verify
 
 ```bash
-node --test                     # 101 unit, contract and tool-layer tests (no uv needed); includes a check that the bundled skills ship and load
+node --test                     # 105 unit, contract and tool-layer tests (no uv needed); includes a check that the bundled skills ship and load
 node scripts/integration.mjs    # real BMAD project + ticket tree, ~1 min
 ```
 
@@ -69,5 +76,6 @@ lib/progress.js     tickets.py status → progress numbers
 lib/server.js       GET /bmad-hub/api/overview
 docs/               DETAIL, VERIFICATION
 ```
+
 
 

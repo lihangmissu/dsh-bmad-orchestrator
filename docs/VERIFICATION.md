@@ -6,7 +6,7 @@ What was actually executed, and what it proves.
 
 | Command | Covers | Result |
 |---|---|---|
-| `node --test` | 101 unit/contract/tool tests: task registry, skills-root resolution, progress summarizer, run persistence, worktree evidence, state guards, resume pinning, clean start, environment faults, verify quoting, delegation prompts, TASK.md sync, panel client contract, **board aggregation**, **bundled skill frontmatter/catalog/provider**, **historical session matching** and **tool handlers driven through a stubbed `dsh-tools`** | **101 passed / 0 failed** |
+| `node --test` | 105 unit/contract/tool tests: task registry, skills-root resolution, progress summarizer, run persistence, worktree evidence, state guards, resume pinning, clean start, environment faults, verify quoting, delegation prompts, TASK.md sync, panel client contract, **board aggregation**, **bundled skill frontmatter/catalog/provider**, **historical session matching** and **tool handlers driven through a stubbed `dsh-tools`** | **105 passed / 0 failed** |
 | `node scripts/integration.mjs` | Full deterministic core against a **real** BMAD v7 project: `bmad setup` → initial commit → ticket tree → `tickets.py next` → "no work fails / untracked work passes" evidence check → commit → `tickets.py mark done` → **unknown ref refused** → progress rollup → run/journal → **panel overview + project detail routes** | **all checks passed** |
 
 The integration run prints its steps; expected tail:
@@ -177,4 +177,5 @@ node scripts/integration.mjs    # ~1 min, needs uv + BMAD skills installed
 | A paused run was overwritten by `start` | `startDecision` resumes it in place | unit test |
 | A failed board read closed the run as done | `pickOutcome` separates read failure (pause) from empty queue (done); refine-only also pauses | unit test |
 | Environment faults charged an attempt | `isEnvFault` (126/127/`envFaultRc`) pauses without charging | unit test |
+
 

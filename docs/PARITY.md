@@ -36,7 +36,7 @@
 | Fresh-context review 阶段（有界重审） | 已实现 `review: required` 门禁：checkpoint 必须有评审结论，缺失计一次尝试；但评审本身由编排会话调用 `bmad-code-review`，不是插件拉起独立会话 | 可扩展为真子 agent |
 | Plateau-defer（用尽预算的票搁置、继续下一张） | 已实现（0.11.0）：标记 blocked、记录 deferred、重置尝试、继续下一张；`maxDeferred` 防系统性失败 | 完成 |
 | Attempt preservation（失败尝试存 ref） | 需要 `git stash create` + refs 策略 | 0.6 |
-| Human-only actions（awaiting-operator + confirm） | 目前靠 `ask_user_question` 当场问 | 0.6 |
+| Human-only actions（awaiting-operator + confirm） | 已实现 halt：`hitl` / `plan_checkpoint` 票暂停为 `awaiting-operator`，`approvePlan: true` 放行 | 完成 |
 | Deferred-work ledger + sweep | 只有 `run.deferred` 列表，没有可 triage 的台账 | 0.7 |
 | Gate（per-epic / plan approval） | ticket 的 `plan_checkpoint` 已读入提示，但未真正暂停 | 0.6 |
 | Token 预算（按成本加权） | DSH 插件侧未暴露每次请求的用量 | 观察 |

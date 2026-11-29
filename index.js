@@ -15,7 +15,7 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { projectProgress } from './lib/progress.js'
 import {
-  acquireProject, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, nextTickets, nextTicketState, pickOutcome, readRun,
+  acquireProject, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, needsApproval, nextTickets, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
@@ -277,6 +277,7 @@ export function apply(ctx, rawConfig) {
     parameters: {
       taskId: { type: 'string', required: true, description: 'Task id returned by bmad_task_init.' },
       maxTickets: { type: 'number', description: 'Stop after N tickets (default from plugin config, 5).' },
+      approvePlan: { type: 'boolean', description: 'Approve a HITL/plan-checkpoint ticket that is waiting for a human.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     timeoutMs: 120_000,
@@ -295,6 +296,28 @@ export function apply(ctx, rawConfig) {
       if (decision.action === 'blocked') return startBlockedBy(existing)
       if (decision.action === 'inconsistent') {
         return '该 run 处于不一致状态（running 但没有当前 ticket，通常是上次崩溃留下的）。先 bmad_loop_stop 清理，再重新开始。'
+      }
+      if (decision.action === 'awaiting') {
+        if (args.approvePlan !== true) {
+          return `ticket ${decision.run.current?.ref ?? '?'} 需要人工确认（HITL / 计划确认）。检查 plan 后传 approvePlan: true 再启动。`
+        }
+        const run = decision.run
+        const listing = await nextTickets(task.path, skillsRoot)
+        const resumeProblem = resumeTicketProblem(listing, run.current.ref)
+        if (resumeProblem !== undefined) return resumeProblem
+        run.status = 'running'
+        delete run.finishedAt
+        writeRun(task.path, run, { event: 'plan-approved', ticket: run.current.ref })
+        await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
+        return [
+          `计划已确认，继续 run ${run.id} 的 ticket ${run.current.ref}（已完成 ${run.completed.length}/${run.maxTickets}）。`,
+          '',
+          renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker }),
+          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+          '',
+          '---',
+          runSummary(run),
+        ].join('\n')
       }
       if (decision.action === 'resume-empty') {
         const run = decision.run
@@ -353,6 +376,23 @@ export function apply(ctx, rawConfig) {
       const dirtyProblem = startDirtyProblem(git, config)
       if (dirtyProblem !== undefined) return dirtyProblem
       const at = new Date().toISOString()
+      if (needsApproval(picked.ticket) && args.approvePlan !== true) {
+        const waiting = {
+          id: `run-${Date.now().toString(36)}`,
+          startedAt: at,
+          maxTickets: Math.max(1, Math.floor(args.maxTickets ?? config.maxTickets)),
+          status: 'awaiting-operator',
+          completed: [],
+          attempts: {},
+          current: nextTicketState(git, picked.ticket.ref, picked.ticket.title),
+        }
+        writeRun(task.path, waiting, { event: 'awaiting-plan', ticket: picked.ticket.ref })
+        await patchTask(task.id, { status: 'awaiting', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+        return [
+          `ticket ${picked.ticket.ref} 需要人工确认（HITL / 计划确认），已暂停等待。`,
+          '检查这个 ticket 的 plan 后，传 approvePlan: true 再 bmad_loop_start。',
+        ].join('\n')
+      }
       const run = {
         id: `run-${Date.now().toString(36)}`,
         startedAt: at,
@@ -382,6 +422,7 @@ export function apply(ctx, rawConfig) {
       taskId: { type: 'string', required: true, description: 'Task id returned by bmad_task_init.' },
       summary: { type: 'string', description: 'One line describing what changed and how it was verified.' },
       review: { type: 'string', description: 'bmad-code-review conclusion; required when review=required.' },
+      approvePlan: { type: 'boolean', description: 'Approve a HITL/plan-checkpoint ticket that is waiting for a human.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     timeoutMs: 900_000,
@@ -624,6 +665,17 @@ export function apply(ctx, rawConfig) {
         ].join('\n')
       }
       run.current = nextTicketState(await gitState(task.path), picked.ticket.ref, picked.ticket.title)
+      if (needsApproval(picked.ticket) && args.approvePlan !== true) {
+        run.status = 'awaiting-operator'
+        writeRun(task.path, run, { event: 'awaiting-plan', ticket: picked.ticket.ref })
+        await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+        return [
+          `ticket ${ref} 已完成并通过校验。`,
+          `下一张 ${picked.ticket.ref} 需要人工确认（HITL / 计划确认），已暂停等待。`,
+          '检查 plan 后，传 approvePlan: true 再 bmad_loop_checkpoint。',
+          runSummary(run),
+        ].join('\n')
+      }
       writeRun(task.path, run, { event: 'ticket-start', ticket: picked.ticket.ref })
       return [
         `ticket ${ref} 已完成并通过校验。`,

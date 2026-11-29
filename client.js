@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
       running: { label: '进行中', color: T.brand },
       blocked: { label: '受阻', color: T.warn },
       stopped: { label: '已停止', color: T.desc },
+      awaiting: { label: '等待确认', color: T.warn },
       done: { label: '已完成', color: T.ok },
       archived: { label: '已归档', color: T.faint },
     }

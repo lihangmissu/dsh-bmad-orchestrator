@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, bmadVersion, evidenceProblems, isEnvFault, nextTicketState, pickOutcome, readRun, renderDelegation,
+  acquireProject, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, nextTicketState, pickOutcome, readRun, renderDelegation,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
   startDirtyProblem, stateDir, workChanged, writeRun,
 } from '../lib/dshloop.js'
@@ -133,6 +133,7 @@ test('a paused run resumes instead of being overwritten', () => {
   assert.equal(startDecision(baseRun({ status: 'done' })).action, 'fresh')
   assert.equal(startDecision(undefined).action, 'fresh')
   assert.equal(startDecision({ status: 'paused', completed: [] }).action, 'resume-empty')
+  assert.equal(startDecision({ status: 'awaiting-operator', current: { ref: '1.1' } }).action, 'awaiting')
 })
 
 test('a ticket read separates "nothing to do" from "could not read"', () => {
@@ -141,6 +142,33 @@ test('a ticket read separates "nothing to do" from "could not read"', () => {
   assert.equal(pickOutcome({ ok: true, ready: [{ ref: '1.1' }], inProgress: [] }).kind, 'ticket')
   assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [{ ref: '1.2' }] }).kind, 'ticket')
   assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [], blocked: [{ ref: '1.3' }] }).kind, 'blocked')
+})
+
+test('a container root is an actionable error, not an empty tree', () => {
+  const root = classifyTicketList({ initiatives: [{ slug: 'initiative-a' }] })
+  assert.equal(root.ok, false)
+  assert.match(root.error, /容器根/)
+  const leaf = classifyTicketList({ ready_to_start: [], in_progress: [], ready_to_refine: [], blocked: [] })
+  assert.equal(leaf.ok, true)
+  assert.equal(pickOutcome(leaf).kind, 'empty')
+})
+
+test('HITL and plan-checkpoint tickets need approval', () => {
+  assert.equal(needsApproval({ hitl: true }), true)
+  assert.equal(needsApproval({ plan_checkpoint: true }), true)
+  assert.equal(needsApproval({ hitl: false }), false)
+  assert.equal(needsApproval(undefined), false)
+})
+
+test('the project lock is exclusive and released', async () => {
+  const dir = await project()
+  const release = acquireProject(dir)
+  assert.equal(typeof release, 'function')
+  assert.equal(acquireProject(dir), undefined)
+  release()
+  const again = acquireProject(dir)
+  assert.equal(typeof again, 'function')
+  again()
 })
 
 test('126/127 and the configured rc are environment faults, not code failures', () => {
