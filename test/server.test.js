@@ -119,3 +119,15 @@ test('a JSON null run file does not break the detail', async () => {
   const view = await call(overviewRoute, { method: 'GET' })
   assert.equal(view.code, 200)
 })
+
+test('deferred tickets are reported by the detail route', async () => {
+  const dir = join(root, 'deferred-run')
+  await mkdir(dir, { recursive: true })
+  writeRun(dir, {
+    id: 'run-deferred', status: 'paused', maxTickets: 5, completed: [],
+    deferred: [{ ref: '1.2', reason: 'verify failed' }],
+  }, { event: 'deferred', ticket: '1.2' })
+  const detail = await projectDetail(task('t-deferred', { path: dir }), skillsRoot, () => 'unknown')
+  assert.equal(detail.run.deferred, 1)
+  assert.deepEqual(detail.run.deferredRefs, ['1.2'])
+})

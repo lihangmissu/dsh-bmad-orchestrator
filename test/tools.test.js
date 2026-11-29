@@ -109,3 +109,20 @@ test('bmad_task_finish writes TASK.md and closes the task', async () => {
   assert.match(taskFile, /^- 状态：done$/m)
   assert.match(taskFile, /shipped/)
 })
+
+test('bmad_task_finish refuses while the loop is running', async () => {
+  await store.patchTask('t-tool', { status: 'created' })
+  writeRun(projectDir, {
+    id: 'run-live', status: 'running', maxTickets: 5, completed: [], attempts: {}, current: { ref: '1.1' },
+  }, { event: 'start', ticket: '1.1' })
+  await assert.rejects(run('bmad_task_finish', { taskId: 't-tool', summary: 'x' }), /loop 还在运行/)
+  writeRun(projectDir, { id: 'run-live', status: 'stopped', maxTickets: 5, completed: [] }, { event: 'stopped' })
+})
+
+test('archive remembers the previous status and unarchive restores it', async () => {
+  await store.patchTask('t-tool', { status: 'done' })
+  await run('bmad_task_archive', { taskId: 't-tool' })
+  assert.equal((await store.getTask('t-tool')).previousStatus, 'done')
+  await run('bmad_task_unarchive', { taskId: 't-tool' })
+  assert.equal((await store.getTask('t-tool')).status, 'done')
+})

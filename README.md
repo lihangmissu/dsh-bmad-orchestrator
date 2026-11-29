@@ -51,7 +51,7 @@ In the profile patch (`cordis.patch.yml` of this bundle), under the `bmad-orches
 ## Verify
 
 ```bash
-node --test                     # 95 unit, contract and tool-layer tests (no uv needed); includes a check that the bundled skills ship and load
+node --test                     # 101 unit, contract and tool-layer tests (no uv needed); includes a check that the bundled skills ship and load
 node scripts/integration.mjs    # real BMAD project + ticket tree, ~1 min
 ```
 
@@ -69,4 +69,5 @@ lib/progress.js     tickets.py status → progress numbers
 lib/server.js       GET /bmad-hub/api/overview
 docs/               DETAIL, VERIFICATION
 ```
+
 

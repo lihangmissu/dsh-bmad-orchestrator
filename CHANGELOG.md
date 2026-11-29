@@ -8,7 +8,7 @@
 - **The ticket cap inspects the remainder**: reaching `maxTickets` pauses when blocked/refine/more-ready work remains; only an actually empty tree closes the project as done.
 - **Stop takes the project lock**; finish refuses archived/blocked/refined projects; archive records `previousStatus` and `bmad_task_unarchive` restores it.
 - **Init preflights `uv` and `git`** before creating anything; scaffold writes a real `.gitignore` (`_bmad/`, env files, caches).
-- Tests: 95 pass; integration passes.
+- Tests: 101 pass; integration passes; new tests cover deferred reporting, finish/archive guards, the seeded `.gitignore` and the publishable manifest.
 
 ## 0.10.1 — marketplace review fixes
 
@@ -192,4 +192,5 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
