@@ -105,6 +105,8 @@ Full table (all 16 keys): [docs/DETAIL.md](docs/DETAIL.md#configuration).
 
 ## Docs
 
+Scope and non-goals: [docs/SCOPE.md](docs/SCOPE.md).
+
 | Page | Question it answers |
 |---|---|
 | [docs/DETAIL.md](docs/DETAIL.md) | How the tools, loop and panel work; every config key |
@@ -122,6 +124,7 @@ skills/             26 bundled BMAD v7 skills (MIT)
 docs/               detail, verification, usage, parity
 scripts/            integration and end-to-end runs (repository only)
 ```
+
 
 
 

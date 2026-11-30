@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 — scope frozen
+
+- Feature work stops here. `docs/SCOPE.md` lists what is shipped and what is a
+  deliberate non-goal (worktree, token budget, deferred ledger, T2–T6 store
+  layouts, auto-spawned reviewer).
+- Recent capabilities included: independent-review gate (`reviewer: independent`),
+  epic boundary + retrospective requirement, project-level `tickets.py`, plan
+  status gate, HITL park/unwedge, auto-verify, `Bmad-Ticket`/`Bmad-Plan` trailers.
+
 ## 0.18.0 — independent review gate and epic boundary
 
 - **Review is now independent**: the worker is told *not* to write the review note. When `review: required` and no artifact exists, the checkpoint returns a ready `subagent(...)` call for a fresh-context reviewer; the artifact must carry `verdict: pass`, `reviewer: independent` and the ticket ref. The worker can no longer satisfy the gate by attesting to its own work.
@@ -286,6 +295,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 
