@@ -38,7 +38,7 @@ every project's progress in the sidebar.
 | `loop` | The plugin | `bmad_loop_start` → fresh subagent builds one ticket → `bmad_loop_checkpoint` verifies, commits, marks done → next ticket |
 
 Optional gates: `review: required` demands a review artifact for every ticket;
-`approvePlan: true` releases a ticket flagged HITL / plan-checkpoint.
+`approvePlan: true` releases a `plan_checkpoint` ticket only; `hitl` tickets must be completed by a person.
 
 ## What "verified" means in the loop
 
@@ -62,7 +62,7 @@ a ticket tree — the tool says so rather than guessing.
 
 ## What is verified, and what is not
 
-- **Automated:** 108 unit/contract/tool tests (`node --test`), a real BMAD
+- **Automated:** 120 unit/contract/tool tests (`node --test`), a real BMAD
   integration (`npm run test:integration`), and an end-to-end loop run
   (`npm run test:e2e`) that creates a project, plans two tickets, and drives
   start → review refusal → review artifact → no-work rejection → done.
@@ -96,10 +96,11 @@ usually changes:
 |---|---|---|
 | `projectsRoot` | `~/dsh-projects` | Where projects are created (a profile patch may override it; this machine uses `D:\workspace\dsh-projects`) |
 | `defaultMode` | `bmad` | `bmad` or `loop` |
+| `requirePlanStatus` | `true` | Refuse a checkpoint whose plan is not `built`/`done` |
 | `autoVerify` | `true` | Run the detected test command when `verifyCommands` is empty |
 | `review` | `off` | `required` demands the review artifact described above |
 
-Full table (all 13 keys): [docs/DETAIL.md](docs/DETAIL.md#configuration).
+Full table (all 16 keys): [docs/DETAIL.md](docs/DETAIL.md#configuration).
 
 ## Docs
 
@@ -120,6 +121,7 @@ skills/             26 bundled BMAD v7 skills (MIT)
 docs/               detail, verification, usage, parity
 scripts/            integration and end-to-end runs (repository only)
 ```
+
 
 
 

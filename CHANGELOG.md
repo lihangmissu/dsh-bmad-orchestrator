@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.0 — review fixes
+
+- **Project `tickets.py` first**: the loop now runs `<project>/_bmad/method/scripts/tickets.py` when present, falling back to the active skills tree, so a project pinned to another BMAD release reads/writes its own board. A `python` fallback covers hosts without a usable `uv`.
+- **HITL is sticky**: `hitl` is also read from `drift.hitl.entry` (entry-only flags); the ready list skips gated tickets when a free ticket exists (no head-of-line blocking); after a person completes a parked HITL ticket, `bmad_loop_start` clears the park instead of dead-ending forever.
+- **Recorded commit is the amended one**: after folding the plan into the ticket commit, the run records the new SHA, not the dangling pre-amend one.
+- **Plan gate is tested end to end**: the e2e writes a `status: draft` plan first and asserts the checkpoint refuses it, then builds it and continues; `Bmad-Plan` must be project-relative.
+- **Auto-verify**: a top-level `*.test.js` with a `package.json` but no test script now selects `node --test`; Windows 9009 counts as an environment fault.
+- Docs: HITL contract corrected, config keys/counts refreshed, duplicate changelog headings collapsed.
+- Tests: 120 pass; e2e passes.
+# Changelog
+
 ## 0.16.0 — plan-status gate and Bmad-Plan trailer
 
 - **A checkpoint now refuses a ticket whose plan is not `built`/`done`.** It runs `tickets.py find <ref>`, reads the plan frontmatter and, unless `requirePlanStatus: false`, treats `draft`/`ready-for-dev`/missing plans as a failed attempt. This closes the gap where the loop accepted "code changed" while `bmad-build-auto` had not finished its plan.
@@ -7,8 +18,6 @@
 - The e2e now simulates a real build result (writes `ticket: N`, `status: built` before checkpoint) and still passes; a unit test covers draft/built/done/missing.
 - The worker prompt's fallback path also requires writing the plan as `ticket: <id>`, `status: built`.
 - Tests: 118 pass; integration and e2e pass.
-# Changelog
-
 ## 0.15.0 — DSH equivalent of `bmad-build-auto ticket <ref>`
 
 DSH's skill tool cannot pass an argument, so the worker could not invoke the official ticket route and fell back to "read the leaf and implement". The worker prompt now carries the exact route:
@@ -18,14 +27,12 @@ uv run --no-cache _bmad/scripts/render_skill.py --project-root . --skill <skills
 ```
 
 and instructs the worker to replace every `{ticket_args}` in the rendered workflow (and in the step files it reads) with the ticket ref, then follow it. If rendering fails, it falls back explicitly and records why. A unit test pins the prompt.
-# Changelog
 
 ## 0.14.1 — upstream-alignment fixes
 
 - **HITL is never dispatched**: `hitl` tickets park and cannot be released with `approvePlan`; `plan_checkpoint` is the only ticket that `approvePlan` releases. The awaiting run records `awaitingKind`.
 - **Ticket commits carry `Bmad-Ticket: <ref>`**, matching bmad-loop's trailer convention; the e2e asserts it.
 - Upstream review record: `docs/reviews/2026-11-30-upstream-alignment.md` (context, BMAD usage, git, what still differs).
-# Changelog
 
 ## 0.14.0 — the loop now verifies what it claims
 
@@ -35,14 +42,12 @@ The dogfood runs showed the checkpoint accepting tickets with `verifyCommands: [
 - **Evidence is recorded**: each completed ticket now stores `commit` (SHA) and `verify` (command → result) in `run.json` and the journal, so the run record answers "what did this ticket commit and which checks passed".
 - E2E now seeds a `package.json` test script, asserts the auto-verify entry and commit SHA are recorded.
 - Tests: 116 pass; integration and e2e pass.
-# Changelog
 
 ## 0.13.3 — dogfood findings
 
 - **Worker prompt handles depth-0 subagents**: if the worker cannot spawn its own reviewers, it is told to implement and self-review rather than stop; with `review: required` it also gets the exact `docs/reviews/<ref>-review.md` contract (verdict, length, ref) in the prompt, not only in the orchestrator's note.
 - **The ticket commit absorbs board-generated files**: after `tickets.py mark`, `git commit --amend` folds `*-plan.md` and similar files into the ticket commit, so a finished run leaves a clean worktree (asserted by the e2e; the dogfood project's leftover plan was folded in).
 - Tests: 112 pass; integration and e2e pass.
-# Changelog
 
 ## 0.13.2 — correctness fixes from the full review
 
@@ -54,7 +59,6 @@ The dogfood runs showed the checkpoint accepting tickets with `verifyCommands: [
 - **Deferred list resets after a success**, so a healthy long run cannot hit `maxDeferred` from sporadic failures.
 - **Scaffold reserves its directory atomically**; the panel reports `shown / total` when more than 40 projects exist; the detail cache is pruned.
 - Tests: 111 pass; integration and e2e pass.
-# Changelog
 
 ## 0.13.1 — full review fixes
 
@@ -66,7 +70,6 @@ The dogfood runs showed the checkpoint accepting tickets with `verifyCommands: [
 - **The panel keeps its list on a failed poll** instead of showing "no projects".
 - **Host guard checks the socket address** as well as `Host` (IPv6 literals included).
 - Tests: 109 pass; integration and e2e pass.
-# Changelog
 
 ## 0.13.0 — a real review gate and a real end-to-end run
 
@@ -277,6 +280,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

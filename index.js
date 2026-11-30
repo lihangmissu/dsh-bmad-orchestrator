@@ -315,7 +315,20 @@ export function apply(ctx, rawConfig) {
       }
       if (decision.action === 'awaiting') {
         if (decision.run.awaitingKind === 'hitl') {
-          return `ticket ${decision.run.current?.ref ?? '?'} 是 HITL（需要人工完成），loop 不会派发给子 agent；请人工完成或跳过这张票。`
+          const run = decision.run
+          const ref = run.current?.ref
+          const listing = await nextTickets(task.path, skillsRoot)
+          const active = listing.ok === true
+            && [...listing.ready, ...listing.inProgress, ...listing.blocked, ...listing.refine].some((ticket) => ticket.ref === ref)
+          if (active) {
+            return `ticket ${ref ?? '?'} 是 HITL（需要人工完成），loop 不会派发给子 agent；请人工完成或跳过这张票。`
+          }
+          delete run.awaitingKind
+          run.status = 'paused'
+          delete run.current
+          writeRun(task.path, run, { event: 'hitl-cleared', ticket: ref ?? null })
+          await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return `HITL ticket ${ref ?? '?'} 已离开队列，run 恢复为 paused；再次 bmad_loop_start 继续下一张。`
         }
         if (args.approvePlan !== true) {
           return `ticket ${decision.run.current?.ref ?? '?'} 需要计划确认。检查 plan 后传 approvePlan: true 再启动。`
@@ -695,6 +708,7 @@ export function apply(ctx, rawConfig) {
       if (committed.committed === true) {
         const amended = await amendTicketCommit(task.path)
         if (!amended.ok) writeRun(task.path, run, { event: 'amend-failed', ticket: ref, reason: amended.error })
+        else if (typeof amended.sha === 'string' && amended.sha.length > 0) committed.sha = amended.sha
       }
       run.completed.push({ ref, title: run.current.title, at: new Date().toISOString(), summary: args.summary ?? null, verify: verifyOutputs, commit: committed.sha ?? null, review: reviewEvidence })
       delete run.failed

@@ -16,7 +16,7 @@ The orchestrator still owns every judgement: which ticket is next, whether the w
 | `bmad_task_list` / `bmad_task_get` / `bmad_task_finish` | Task registry, project contents, and closing summary. `finish` also rewrites `TASK.md` (状态 → `done`, 结果 ← summary) and refuses while the loop runs or ready/blocked/refined tickets remain. |
 | `bmad_task_rename` / `bmad_task_archive` / `bmad_task_unarchive` | Panel name; archive hides the project but keeps its files and records `previousStatus`; unarchive restores it. |
 | `bmad_loop_start` | Picks the next ready ticket (`tickets.py next`), records a git baseline, and returns the worker prompt plus the `subagent` call that runs it. |
-| `bmad_loop_checkpoint` | Verifies the work (git diff since baseline, configured `verifyCommands`), requires a passing review artifact when `review: required`, marks the ticket `done` through `tickets.py mark`, then returns the next ticket or the run summary. Tickets flagged `hitl` / `plan_checkpoint` park as `awaiting-operator`; release them with `bmad_loop_start({ approvePlan: true })`. |
+| `bmad_loop_checkpoint` | Verifies the work (git diff since baseline, configured `verifyCommands`), requires a built plan and a passing review artifact when `review: required`, marks the ticket `done` through `tickets.py mark`, then returns the next ticket or the run summary. Tickets flagged `hitl` / `plan_checkpoint` park as `awaiting-operator`; release them with `bmad_loop_start({ approvePlan: true })`. |
 | `bmad_loop_state` | Run status, completed tickets, current ticket, remaining queue. |
 | `bmad_loop_stop` | Stops the run without marking the current ticket. |
 | `bmad_project_overview` | Text digest of every project (progress + loop), ready for Feishu. |
@@ -76,6 +76,7 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 | `defaultMode` | `bmad` | `bmad` (interactive) or `loop` (start the loop by default). |
 | `bmadSkillPath` | the bundled `skills/bmad` when present, otherwise `~/.agents/skills/bmad` | BMAD skill used to install `_bmad/` and locate `tickets.py`. |
 | `verifyCommands` | `[]` | Commands run at every checkpoint; when empty, the test command is auto-detected. |
+| `requirePlanStatus` | `true` | Read the plan and refuse `draft`/`ready-for-dev`/missing plans. |
 | `autoVerify` | `true` | Detect and run `npm test` / `node --test` / `python -m unittest` when no commands are configured. |
 | `maxTickets` | `5` | Tickets per run when the caller does not pass `maxTickets`. |
 | `maxAttempts` | `2` | Failed checkpoints for one ticket before it is paused or deferred. |
@@ -95,5 +96,6 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 - With `worker = "self"` the orchestrator's context grows with every build; the default `subagent` mode is what keeps long runs cheap.
 - If the agent needs a human decision mid-ticket, it must surface it (the Feishu plugin turns `ask_user_question` into a card) before calling `bmad_loop_checkpoint`.
 - A project needs an active initiative before the first `bmad_loop_start`; the tool says so instead of guessing.
+
 
 

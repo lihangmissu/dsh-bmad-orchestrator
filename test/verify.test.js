@@ -19,6 +19,19 @@ test('a test directory or *.test.js falls back to node --test', async () => {
   assert.deepEqual(detectVerifyCommands(dir), ['node --test'])
 })
 
+test('top-level *.test.js with package.json but no test script uses node --test', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'verify-'))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'x' }), 'utf8')
+  await writeFile(join(dir, 'a.test.js'), '', 'utf8')
+  assert.deepEqual(detectVerifyCommands(dir), ['node --test'])
+})
+
+test('package.json without scripts or test files means no commands', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'verify-'))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'x' }), 'utf8')
+  assert.deepEqual(detectVerifyCommands(dir), [])
+})
+
 test('python test files select unittest', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'verify-'))
   await writeFile(join(dir, 'test_toc.py'), '', 'utf8')
