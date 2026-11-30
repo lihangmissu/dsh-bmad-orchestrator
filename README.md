@@ -71,7 +71,7 @@ a ticket tree — the tool says so rather than guessing.
 
 ## Before you install
 
-- DSH desktop or web, `0.2.2-rc.5` or newer, with the plugin loader and skill registry.
+- DSH desktop or web, `>=0.2.2-rc.5 <0.3.0`, with the plugin loader and skill registry.
 - Node.js 20 or newer; `uv` (provides Python) and `git` for projects and loop commits.
 - It writes under `projectsRoot`, commits in each project, keeps run state in
   `<DSH_HOME>/orchestrator/`, and serves a read-only API on localhost.
@@ -98,7 +98,7 @@ usually changes:
 | `defaultMode` | `bmad` | `bmad` or `loop` |
 | `review` | `off` | `required` demands the review artifact described above |
 
-Full table (all 12 keys): [docs/DETAIL.md](docs/DETAIL.md#configuration).
+Full table (all 13 keys): [docs/DETAIL.md](docs/DETAIL.md#configuration).
 
 ## Docs
 
@@ -119,3 +119,5 @@ skills/             26 bundled BMAD v7 skills (MIT)
 docs/               detail, verification, usage, parity
 scripts/            integration and end-to-end runs (repository only)
 ```
+
+

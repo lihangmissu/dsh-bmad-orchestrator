@@ -16,7 +16,7 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { projectProgress } from './lib/progress.js'
 import {
-  acquireProject, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, needsApproval, nextTickets, nextTicketState, pickOutcome, readRun,
+  acquireProject, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, needsApproval, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
@@ -73,7 +73,12 @@ function text(value) {
   return [{ type: 'text', text: value }]
 }
 
-function taskId() {
+function maxTicketsFor(args, config) {
+    const requested = Number(args.maxTickets)
+    return Number.isFinite(requested) && requested > 0 ? Math.floor(requested) : config.maxTickets
+  }
+
+  function taskId() {
   return `t-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`
 }
 
@@ -382,7 +387,7 @@ export function apply(ctx, rawConfig) {
         const waiting = {
           id: `run-${Date.now().toString(36)}`,
           startedAt: at,
-          maxTickets: Math.max(1, Math.floor(args.maxTickets ?? config.maxTickets)),
+          maxTickets: maxTicketsFor(args, config),
           status: 'awaiting-operator',
           completed: [],
           attempts: {},
@@ -398,7 +403,7 @@ export function apply(ctx, rawConfig) {
       const run = {
         id: `run-${Date.now().toString(36)}`,
         startedAt: at,
-        maxTickets: Math.max(1, Math.floor(args.maxTickets ?? config.maxTickets)),
+        maxTickets: maxTicketsFor(args, config),
         status: 'running',
         completed: [],
         attempts: {},
@@ -424,7 +429,6 @@ export function apply(ctx, rawConfig) {
       taskId: { type: 'string', required: true, description: 'Task id returned by bmad_task_init.' },
       summary: { type: 'string', description: 'One line describing what changed and how it was verified.' },
       reviewFile: { type: 'string', description: 'Path to the review note (required when review=required).' },
-      approvePlan: { type: 'boolean', description: 'Approve a HITL/plan-checkpoint ticket that is waiting for a human.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     timeoutMs: 900_000,
@@ -441,7 +445,9 @@ export function apply(ctx, rawConfig) {
       if (release === undefined) return '该项目已有一次 loop 切换在进行，请稍后再试。'
       try {
       const ref = run.current.ref
-      const problems = [...evidenceProblems(run, await gitState(task.path), { allowEmptyChange: config.allowEmptyChange })]
+      const work = await gitState(task.path)
+      const problems = [...evidenceProblems(run, work, { allowEmptyChange: config.allowEmptyChange })]
+      if (reviewOnlyChange(work.status)) problems.push('只有 docs/reviews 下的评审文件，没有实现工作')
 
       const verifyOutputs = []
       let envFault
@@ -696,14 +702,14 @@ export function apply(ctx, rawConfig) {
         ].join('\n')
       }
       run.current = nextTicketState(await gitState(task.path), picked.ticket.ref, picked.ticket.title)
-      if (needsApproval(picked.ticket) && args.approvePlan !== true) {
+      if (needsApproval(picked.ticket)) {
         run.status = 'awaiting-operator'
         writeRun(task.path, run, { event: 'awaiting-plan', ticket: picked.ticket.ref })
         await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
         return [
           `ticket ${ref} 已完成并通过校验。`,
           `下一张 ${picked.ticket.ref} 需要人工确认（HITL / 计划确认），已暂停等待。`,
-          '检查 plan 后，传 approvePlan: true 再 bmad_loop_checkpoint。',
+          '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
           runSummary(run),
         ].join('\n')
       }
@@ -857,6 +863,7 @@ export function apply(ctx, rawConfig) {
       const run = readRun(current.path)
       if (run?.status === 'running') throw new ToolArgsError(['loop 还在运行，先 bmad_loop_stop 再标记完成。'])
       const left = await pickTicket(current)
+      if (left.ticket !== undefined) throw new ToolArgsError([`还有可开工的 ticket ${left.ticket.ref}，先用 loop 做完或明确说明后再收尾。`])
       if (left.empty === true && (left.blocked === true || left.refine === true)) {
         throw new ToolArgsError([`${left.reason} 先处理这些票，或显式说明后再收尾。`])
       }
@@ -873,4 +880,6 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
+
 

@@ -12,11 +12,13 @@ const good = [
   'Ticket 1.2 review. '.repeat(20),
 ].join('\n')
 
-test('a review artifact must be long, name the ticket and carry a verdict', () => {
+test('a review artifact must be long, name the ticket and carry a passing verdict', () => {
   assert.deepEqual(reviewProblems(good, { ref: '1.2', startedAt: '2026-01-01T00:00:00Z', mtime: Date.parse('2026-01-01T01:00:00Z') }), [])
   assert.ok(reviewProblems('short', { ref: '1.2' }).length > 0)
   assert.ok(reviewProblems(good, { ref: '9.9' }).length > 0)
   assert.ok(reviewProblems('x'.repeat(300), { ref: '1.2' }).length > 0)
+  assert.ok(reviewProblems(good.replace('verdict: pass', 'verdict: changes'), { ref: '1.2' }).length > 0)
+  assert.ok(reviewProblems(good.replace('verdict: pass', 'verdict: fail'), { ref: '1.2' }).length > 0)
 })
 
 test('a review older than the ticket is rejected', () => {

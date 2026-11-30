@@ -89,10 +89,10 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch('/bmad-hub/api/overview', { credentials: 'same-origin', headers: { accept: 'application/json' } })
           const body = await response.json()
-          if (!response.ok) setState({ loading: false, error: body?.error ?? `HTTP ${response.status}` })
+          if (!response.ok) setState((previous) => ({ loading: false, error: body?.error ?? `HTTP ${response.status}`, data: previous.data }))
           else setState({ loading: false, data: body })
         } catch (error) {
-          setState({ loading: false, error: String(error?.message ?? error) })
+          setState((previous) => ({ loading: false, error: String(error?.message ?? error), data: previous.data }))
         }
       }, [])
       React.useEffect(() => {

@@ -33,12 +33,11 @@
 
 | bmad-loop 能力 | 为什么还没做 | 计划 |
 |---|---|---|
-| Fresh-context review 阶段（有界重审） | 已实现 `review: required` 门禁：checkpoint 必须有评审结论，缺失计一次尝试；但评审本身由编排会话调用 `bmad-code-review`，不是插件拉起独立会话 | 可扩展为真子 agent |
+| Fresh-context review | 已实现（0.13.0）：`review: required` 校验项目内 `docs/reviews/<ref>-review.md`（verdict=pass、≥200 字符、提到 ref、晚于本票），评审由独立 subagent 执行 | 完成 |
 | Plateau-defer（用尽预算的票搁置、继续下一张） | 已实现（0.11.0）：标记 blocked、记录 deferred、重置尝试、继续下一张；`maxDeferred` 防系统性失败 | 完成 |
 | Attempt preservation（失败尝试存 ref） | 需要 `git stash create` + refs 策略 | 0.6 |
 | Human-only actions（awaiting-operator + confirm） | 已实现 halt：`hitl` / `plan_checkpoint` 票暂停为 `awaiting-operator`，`approvePlan: true` 放行 | 完成 |
 | Deferred-work ledger + sweep | 只有 `run.deferred` 列表，没有可 triage 的台账 | 0.7 |
-| Gate（per-epic / plan approval） | ticket 的 `plan_checkpoint` 已读入提示，但未真正暂停 | 0.6 |
 | Token 预算（按成本加权） | DSH 插件侧未暴露每次请求的用量 | 观察 |
 | Worktree 隔离 | 我们的模型是"一任务一仓库"，隔离已经在项目级；顺序执行也没有并行合并需求。worktree 会带来分支生命周期、合并冲突、清理和子 agent cwd 绑定，收益低于成本 | 只有在"同一仓库并行跑多张票"或"循环运行时用户还要在主检出上干活"时才重新评估 |
 | 终端复用器 / CLI 适配器 | **设计上就不要**：执行器是 DSH | 不做 |
@@ -59,3 +58,5 @@
 2. **保留失败语义**：可重试、可暂停、可恢复，而不是一崩就重来。
 3. **换掉执行器**：DSH 本身是 agent，不需要第二个 CLI；上下文隔离用子 agent 实现。
 4. **不为了对齐而保留负担**：tmux、psmux、hook relay、CLI 登录这些是 bmad-loop 的**实现成本**，不是它的价值。
+
+

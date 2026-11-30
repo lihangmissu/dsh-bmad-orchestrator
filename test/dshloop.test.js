@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, nextTicketState, pickOutcome, readRun, renderDelegation,
+  acquireProject, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
   startDirtyProblem, stateDir, workChanged, writeRun,
 } from '../lib/dshloop.js'
@@ -159,6 +159,12 @@ test('HITL and plan-checkpoint tickets need approval', () => {
   assert.equal(needsApproval({ plan_checkpoint: true }), true)
   assert.equal(needsApproval({ hitl: false }), false)
   assert.equal(needsApproval(undefined), false)
+})
+
+test('a worktree whose only change is the review artifact is not work', () => {
+  assert.equal(reviewOnlyChange('?? docs/reviews/1.1-review.md'), true)
+  assert.equal(reviewOnlyChange(' M a.txt\n?? docs/reviews/1.1-review.md'), false)
+  assert.equal(reviewOnlyChange(''), false)
 })
 
 test('the project lock is exclusive and released', async () => {

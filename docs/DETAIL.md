@@ -13,9 +13,10 @@ The orchestrator still owns every judgement: which ticket is next, whether the w
 | Tool | Result |
 |---|---|
 | `bmad_task_init` | Creates `<projectsRoot>/<YYYYMMDD>-<slug>/`, `git init`, an initial commit, `TASK.md` / `AGENTS.md` / `README.md`, and `_bmad/` via `bmad setup`. Returns a task id. |
-| `bmad_task_list` / `bmad_task_get` / `bmad_task_finish` | Task registry, project contents, and closing summary. `finish` also rewrites `TASK.md` (状态 → `done`, 结果 ← summary). |
+| `bmad_task_list` / `bmad_task_get` / `bmad_task_finish` | Task registry, project contents, and closing summary. `finish` also rewrites `TASK.md` (状态 → `done`, 结果 ← summary) and refuses while the loop runs or ready/blocked/refined tickets remain. |
+| `bmad_task_rename` / `bmad_task_archive` / `bmad_task_unarchive` | Panel name; archive hides the project but keeps its files and records `previousStatus`; unarchive restores it. |
 | `bmad_loop_start` | Picks the next ready ticket (`tickets.py next`), records a git baseline, and returns the worker prompt plus the `subagent` call that runs it. |
-| `bmad_loop_checkpoint` | Verifies the work (git diff since baseline, configured `verifyCommands`), marks the ticket `done` through `tickets.py mark`, then returns the next ticket or the run summary. |
+| `bmad_loop_checkpoint` | Verifies the work (git diff since baseline, configured `verifyCommands`), requires a passing review artifact when `review: required`, marks the ticket `done` through `tickets.py mark`, then returns the next ticket or the run summary. Tickets flagged `hitl` / `plan_checkpoint` park as `awaiting-operator`; release them with `bmad_loop_start({ approvePlan: true })`. |
 | `bmad_loop_state` | Run status, completed tickets, current ticket, remaining queue. |
 | `bmad_loop_stop` | Stops the run without marking the current ticket. |
 | `bmad_project_overview` | Text digest of every project (progress + loop), ready for Feishu. |

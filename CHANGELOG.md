@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.1 — full review fixes
+
+- **Review artifacts are not work**: a worktree whose only change is `docs/reviews/**` no longer passes the evidence check.
+- **The verdict must be `pass`**: `verdict: changes`/`fail`/anything else is a failed checkpoint, not an acceptance.
+- **Only `bmad_loop_start` releases a human gate**: checkpoint no longer accepts `approvePlan`, and its message points at the working entry point.
+- **`maxTickets` is numeric-safe**: a non-numeric argument falls back to the configured cap instead of persisting `NaN`.
+- **Finish refuses a project with ready tickets**, not only blocked/refined ones.
+- **The panel keeps its list on a failed poll** instead of showing "no projects".
+- **Host guard checks the socket address** as well as `Host` (IPv6 literals included).
+- Tests: 109 pass; integration and e2e pass.
+# Changelog
+
 ## 0.13.0 — a real review gate and a real end-to-end run
 
 - **The review gate is mechanical now**: `review: required` no longer accepts a sentence. The worker writes `docs/reviews/<ref>-review.md` with `verdict: pass|changes`; checkpoint validates the path is inside the project, the file is newer than the ticket started, is at least 200 characters and names the ticket, then records it. Missing/invalid artifacts spend an attempt and pause at `maxAttempts`.
@@ -209,5 +221,6 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
