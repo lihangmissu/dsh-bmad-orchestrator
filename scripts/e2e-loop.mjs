@@ -48,6 +48,7 @@ apply(ctx, {
   maxTickets: 5,
   maxAttempts: 4,
   review: 'required',
+  epicGate: false,
 })
 
 const exec = { agent: { id: 'session-e2e' }, signal: { throwIfAborted() {} } }
@@ -109,7 +110,7 @@ console.log('· review gate refused a checkpoint without an artifact')
 
 await mkdir(join(task.path, 'docs', 'reviews'), { recursive: true })
 await writeFile(join(task.path, 'docs', 'reviews', '1.1-review.md'), [
-  '---', 'verdict: pass', '---', '',
+  '---', 'verdict: pass', 'reviewer: independent', '---', '',
   'Ticket 1.1 review. The change adds a.txt only; no unrelated edits, no secret material, evidence matches the ticket. '.repeat(3),
 ].join('\n'), 'utf8')
 const done1 = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt', reviewFile: 'docs/reviews/1.1-review.md' })
@@ -128,7 +129,7 @@ await writeFile(plan2.plan, '---\nticket: 2\nstatus: built\n---\n\n# plan\n', 'u
 const gate2 = await call('bmad_loop_checkpoint', { taskId, summary: 'add b.txt' })
 assert(gate2.includes('review=required'), `review gate did not fire for ticket 2: ${gate2}`)
 await writeFile(join(task.path, 'docs', 'reviews', '1.2-review.md'), [
-  '---', 'verdict: pass', '---', '',
+  '---', 'verdict: pass', 'reviewer: independent', '---', '',
   'Ticket 1.2 review. Only b.txt was added; the diff is small, tests were not required, and no generated files leaked. '.repeat(3),
 ].join('\n'), 'utf8')
 const done2 = await call('bmad_loop_checkpoint', { taskId, summary: 'add b.txt', reviewFile: 'docs/reviews/1.2-review.md' })
@@ -149,5 +150,6 @@ assert(/^Bmad-Plan: _bmad-output[\\/]/m.test(bodies), `Bmad-Plan trailer missing
 assert(git('status', '--porcelain').stdout.trim() === '', 'worktree left dirty after the run')
 console.log('· ticket 2 committed, run done, two ticket commits, attempts recorded, worktree clean')
 console.log('\nE2E LOOP PASSED')
+
 
 

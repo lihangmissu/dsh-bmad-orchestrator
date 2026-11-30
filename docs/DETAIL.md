@@ -76,6 +76,7 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 | `defaultMode` | `bmad` | `bmad` (interactive) or `loop` (start the loop by default). |
 | `bmadSkillPath` | the bundled `skills/bmad` when present, otherwise `~/.agents/skills/bmad` | BMAD skill used to install `_bmad/` and locate `tickets.py`. |
 | `verifyCommands` | `[]` | Commands run at every checkpoint; when empty, the test command is auto-detected. |
+| `epicGate` | `true` | Park at an epic boundary until `<epic>-retrospective.md` exists. |
 | `requirePlanStatus` | `true` | Read the plan and refuse `draft`/`ready-for-dev`/missing plans. |
 | `autoVerify` | `true` | Detect and run `npm test` / `node --test` / `python -m unittest` when no commands are configured. |
 | `maxTickets` | `5` | Tickets per run when the caller does not pass `maxTickets`. |
@@ -96,6 +97,7 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 - With `worker = "self"` the orchestrator's context grows with every build; the default `subagent` mode is what keeps long runs cheap.
 - If the agent needs a human decision mid-ticket, it must surface it (the Feishu plugin turns `ask_user_question` into a card) before calling `bmad_loop_checkpoint`.
 - A project needs an active initiative before the first `bmad_loop_start`; the tool says so instead of guessing.
+
 
 
 

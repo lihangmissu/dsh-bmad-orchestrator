@@ -16,7 +16,7 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { projectProgress } from './lib/progress.js'
 import {
-  acquireProject, amendTicketCommit, bmadVersion, commitTicket, findTicket, planStatusProblem, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
+  acquireProject, amendTicketCommit, bmadVersion, commitTicket, epicNeedsClosure, findTicket, planStatusProblem, statusTickets, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
@@ -63,6 +63,7 @@ function resolveConfig(config) {
     maxDeferred: positive(config?.maxDeferred, 5),
     maxEnvPauses: positive(config?.maxEnvPauses, 3),
     requirePlanStatus: config?.requirePlanStatus !== false,
+    epicGate: config?.epicGate !== false,
     worker: config?.worker === 'self' ? 'self' : 'subagent',
     review: config?.review === 'required' ? 'required' : 'off',
     deferOnExhausted: config?.deferOnExhausted !== false,
@@ -293,7 +294,8 @@ export function apply(ctx, rawConfig) {
     parameters: {
       taskId: { type: 'string', required: true, description: 'Task id returned by bmad_task_init.' },
       maxTickets: { type: 'number', description: 'Stop after N tickets (default from plugin config, 5).' },
-      approvePlan: { type: 'boolean', description: 'Approve a HITL/plan-checkpoint ticket that is waiting for a human.' },
+      approvePlan: { type: 'boolean', description: 'Approve a plan-checkpoint ticket.' },
+      approveEpic: { type: 'boolean', description: 'Confirm an epic boundary after its retrospective.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     timeoutMs: 120_000,
@@ -329,6 +331,27 @@ export function apply(ctx, rawConfig) {
           writeRun(task.path, run, { event: 'hitl-cleared', ticket: ref ?? null })
           await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
           return `HITL ticket ${ref ?? '?'} 已离开队列，run 恢复为 paused；再次 bmad_loop_start 继续下一张。`
+        }
+        if (decision.run.awaitingKind === 'epic') {
+          const run = decision.run
+          const epic = run.epicPending
+          if (args.approveEpic !== true) {
+            return `epic ${epic ?? '?'} 等待回顾。先跑 bmad-retrospective，再传 approveEpic: true。`
+          }
+          const status = await statusTickets(task.path, skillsRoot)
+          const folder = status.ok === true ? status.data.folder : undefined
+          const retrospective = typeof folder === 'string'
+            ? join(task.path, '_bmad-output', folder, 'tickets', epic, `${epic}-retrospective.md`)
+            : undefined
+          if (retrospective === undefined || !existsSync(retrospective)) {
+            return `还没有找到 ${epic} 的 retrospective 文件；先跑 bmad-retrospective 再 approveEpic。`
+          }
+          delete run.awaitingKind
+          delete run.epicPending
+          run.status = 'paused'
+          writeRun(task.path, run, { event: 'epic-closed', epic })
+          await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return `epic ${epic} 的回顾已确认；再次 bmad_loop_start 继续下一张票。`
         }
         if (args.approvePlan !== true) {
           return `ticket ${decision.run.current?.ref ?? '?'} 需要计划确认。检查 plan 后传 approvePlan: true 再启动。`
@@ -368,7 +391,7 @@ export function apply(ctx, rawConfig) {
         if (dirtyProblem !== undefined) return dirtyProblem
         const kind = approvalKind(picked.ticket)
         if (kind === 'hitl' || (kind === 'plan' && args.approvePlan !== true)) {
-          run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title)
+          run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title, picked.ticket.epic)
           run.status = 'awaiting-operator'
           run.awaitingKind = kind
           writeRun(task.path, run, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
@@ -382,7 +405,7 @@ export function apply(ctx, rawConfig) {
         run.status = 'running'
         delete run.failed
         delete run.finishedAt
-        run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title)
+        run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title, picked.ticket.epic)
         writeRun(task.path, run, { event: 'resume-empty', ticket: picked.ticket.ref })
         await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
         return [
@@ -432,7 +455,7 @@ export function apply(ctx, rawConfig) {
           awaitingKind: kind,
           completed: [],
           attempts: {},
-          current: nextTicketState(git, picked.ticket.ref, picked.ticket.title),
+          current: nextTicketState(git, picked.ticket.ref, picked.ticket.title, picked.ticket.epic),
         }
         writeRun(task.path, waiting, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
         await patchTask(task.id, { status: 'awaiting', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null })
@@ -450,7 +473,7 @@ export function apply(ctx, rawConfig) {
         status: 'running',
         completed: [],
         attempts: {},
-        current: nextTicketState(git, picked.ticket.ref, picked.ticket.title),
+        current: nextTicketState(git, picked.ticket.ref, picked.ticket.title, picked.ticket.epic),
       }
       writeRun(task.path, run, { event: 'start', ticket: picked.ticket.ref })
       await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: at } })
@@ -574,7 +597,7 @@ export function apply(ctx, rawConfig) {
             writeRun(task.path, run, { event: 'deferred', ticket: ref, reason: problems.join(' ') })
             const next = await pickTicket(task)
             if (next.ticket) {
-              run.current = nextTicketState(await gitState(task.path), next.ticket.ref, next.ticket.title)
+              run.current = nextTicketState(await gitState(task.path), next.ticket.ref, next.ticket.title, next.ticket.epic)
               const nextKind = approvalKind(next.ticket)
               if (nextKind !== null) {
                 run.status = 'awaiting-operator'
@@ -666,10 +689,11 @@ export function apply(ctx, rawConfig) {
             `ticket ${ref} 的工作已通过机械校验，但 review=required（第 ${attempts}/${config.maxAttempts} 次提醒）。`,
             ...problems.map((item) => `- ${item}`),
             '',
-            '把这次评审交给一个独立 subagent（adversarial lens），要求它：',
+            '把这次评审交给一个**独立** subagent（fresh context，adversarial lens）：',
+            `subagent({ description: "review ticket ${ref}", cwd: ${JSON.stringify(task.path)}, prompt: "用 bmad-review 的 adversarial 镜头审 git diff；把结论写到 ${target}，frontmatter 含 verdict: pass|changes、reviewer: independent、ticket: ${ref}，正文提到 ${ref} 且 ≥200 字符。" })`,
             `1. 在项目根目录看 \`git status --short\` 与 \`git diff\`；`,
             `2. 用 bmad-review 的 adversarial 镜头审本次改动；`,
-            `3. 把结论写到 \`${target}\`，frontmatter 含 \`verdict: pass\` 或 \`verdict: changes\`，正文必须提到 ${ref}，至少 200 字符；`,
+            `3. 把结论写到 \`${target}\`，frontmatter 含 \`verdict: pass\` 或 \`verdict: changes\`、\`reviewer: independent\`、\`ticket: ${ref}\`，正文必须提到 ${ref}，至少 200 字符；`,
             `4. 完成后再次调用 \`bmad_loop_checkpoint\`，传 \`reviewFile: "${target}"\`。`,
           ].join('\n')
         }
@@ -710,12 +734,32 @@ export function apply(ctx, rawConfig) {
         if (!amended.ok) writeRun(task.path, run, { event: 'amend-failed', ticket: ref, reason: amended.error })
         else if (typeof amended.sha === 'string' && amended.sha.length > 0) committed.sha = amended.sha
       }
+      const currentEpic = run.current.epic
       run.completed.push({ ref, title: run.current.title, at: new Date().toISOString(), summary: args.summary ?? null, verify: verifyOutputs, commit: committed.sha ?? null, review: reviewEvidence })
       delete run.failed
       run.deferred = []
       delete run.envPauses
       run.current = undefined
       writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: reviewEvidence, commit: committed.sha ?? null, verify: verifyOutputs })
+
+      if (config.epicGate !== false && typeof currentEpic === 'string' && currentEpic.length > 0) {
+        const status = await statusTickets(task.path, skillsRoot)
+        if (status.ok === true && epicNeedsClosure(status.data, currentEpic)) {
+          const folder = status.data.folder
+          const retrospective = join(task.path, '_bmad-output', folder, 'tickets', currentEpic, `${currentEpic}-retrospective.md`)
+          run.status = 'awaiting-operator'
+          run.awaitingKind = 'epic'
+          run.epicPending = currentEpic
+          writeRun(task.path, run, { event: 'awaiting-epic', ticket: ref, epic: currentEpic })
+          await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return [
+            `ticket ${ref} 已完成；epic ${currentEpic} 的票全部结束，已暂停在 epic 边界。`,
+            `先跑 bmad-retrospective，产出 ${relative(task.path, retrospective)}；`,
+            '然后用 bmad_loop_start({ approveEpic: true }) 继续。',
+            runSummary(run),
+          ].join('\n')
+        }
+      }
 
       if (run.completed.length >= run.maxTickets) {
         const left = await pickTicket(task)
@@ -785,7 +829,7 @@ export function apply(ctx, rawConfig) {
           runSummary(run),
         ].join('\n')
       }
-      run.current = nextTicketState(await gitState(task.path), picked.ticket.ref, picked.ticket.title)
+      run.current = nextTicketState(await gitState(task.path), picked.ticket.ref, picked.ticket.title, picked.ticket.epic)
       const nextKind = approvalKind(picked.ticket)
       if (nextKind !== null) {
         run.status = 'awaiting-operator'
@@ -967,6 +1011,8 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
+
 
 
 

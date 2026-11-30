@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0 — independent review gate and epic boundary
+
+- **Review is now independent**: the worker is told *not* to write the review note. When `review: required` and no artifact exists, the checkpoint returns a ready `subagent(...)` call for a fresh-context reviewer; the artifact must carry `verdict: pass`, `reviewer: independent` and the ticket ref. The worker can no longer satisfy the gate by attesting to its own work.
+- **Epic boundary**: after a ticket completes, if its epic's tickets are all `done`/`dropped` and the epic is still open, the run parks as `awaiting-operator` (`awaitingKind: epic`). `bmad_loop_start({ approveEpic: true })` releases it only after `<epic>-retrospective.md` exists; otherwise it tells you to run `bmad-retrospective`. `epicGate: false` disables it (the e2e uses that to run one epic end to end).
+- Unit tests for `epicNeedsClosure`; 121 tests pass, e2e passes.
+
 ## 0.17.0 — review fixes
 
 - **Project `tickets.py` first**: the loop now runs `<project>/_bmad/method/scripts/tickets.py` when present, falling back to the active skills tree, so a project pinned to another BMAD release reads/writes its own board. A `python` fallback covers hosts without a usable `uv`.
@@ -280,6 +286,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

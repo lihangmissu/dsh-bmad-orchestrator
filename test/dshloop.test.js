@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, approvalKind, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, planStatusProblem, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
+  acquireProject, approvalKind, bmadVersion, classifyTicketList, epicNeedsClosure, evidenceProblems, isEnvFault, needsApproval, planStatusProblem, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
   startDirtyProblem, stateDir, workChanged, writeRun,
 } from '../lib/dshloop.js'
@@ -175,8 +175,7 @@ test('a worktree whose only change is the review artifact is not work', () => {
 test('a worker prompt tells a depth-0 subagent what to do about review', () => {
   const prompt = renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, { ref: '1.1', title: 'T' }, { review: 'required' })
   assert.match(prompt, /委派层级为 0/)
-  assert.match(prompt, /docs\/reviews\/1\.1-review\.md/)
-  assert.match(prompt, /verdict: pass/)
+  assert.match(prompt, /不要自己写评审文件/)
 })
 
 test('the worker prompt carries the DSH equivalent of the ticket route', () => {
@@ -198,6 +197,21 @@ test('a ticket is only accepted when its plan is built or done', async () => {
   await writeFile(plan, '---\nticket: 1\nstatus: done\n---\n', 'utf8')
   assert.equal(planStatusProblem(found), undefined)
   assert.match(planStatusProblem({ ok: false, error: 'boom' }), /boom/)
+})
+
+test('an epic closes only when every ticket is done or dropped', () => {
+  const board = {
+    epics: [{ slug: 'epic-a', status: '' }],
+    tickets: [
+      { epic: 'epic-a', state: 'done' },
+      { epic: 'epic-a', state: 'dropped' },
+    ],
+  }
+  assert.equal(epicNeedsClosure(board, 'epic-a'), true)
+  board.tickets.push({ epic: 'epic-a', state: 'backlog' })
+  assert.equal(epicNeedsClosure(board, 'epic-a'), false)
+  assert.equal(epicNeedsClosure({ epics: [{ slug: 'epic-a', status: 'done' }], tickets: [] }, 'epic-a'), false)
+  assert.equal(epicNeedsClosure(board, 'epic-missing'), false)
 })
 
 test('a corrupt or null run file is backed up and ignored', async () => {  const dir = await project()
@@ -309,5 +323,8 @@ test('the ticket prompt names the ticket and forbids marking it done', () => {
   assert.match(prompt, /bmad_loop_checkpoint/)
   assert.doesNotMatch(prompt, /tickets\.py mark/)
 })
+
+
+
 
 

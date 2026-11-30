@@ -8,6 +8,7 @@ const project = 'C:\\work\\demo'
 const good = [
   '---',
   'verdict: pass',
+  'reviewer: independent',
   '---',
   'Ticket 1.2 review. '.repeat(20),
 ].join('\n')
@@ -17,8 +18,11 @@ test('a review artifact must be long, name the ticket and carry a passing verdic
   assert.ok(reviewProblems('short', { ref: '1.2' }).length > 0)
   assert.ok(reviewProblems(good, { ref: '9.9' }).length > 0)
   assert.ok(reviewProblems('x'.repeat(300), { ref: '1.2' }).length > 0)
-  assert.ok(reviewProblems(good.replace('verdict: pass', 'verdict: changes'), { ref: '1.2' }).length > 0)
-  assert.ok(reviewProblems(good.replace('verdict: pass', 'verdict: fail'), { ref: '1.2' }).length > 0)
+  assert.ok(reviewProblems(good.replace('reviewer: independent', ''), { ref: '1.2' }).length > 0)
+  assert.ok(reviewProblems(good.replace('verdict: pass',
+  'reviewer: independent', 'verdict: changes'), { ref: '1.2' }).length > 0)
+  assert.ok(reviewProblems(good.replace('verdict: pass',
+  'reviewer: independent', 'verdict: fail'), { ref: '1.2' }).length > 0)
 })
 
 test('a review older than the ticket is rejected', () => {
@@ -32,3 +36,4 @@ test('review paths cannot escape the project', () => {
   assert.equal(resolveReviewPath(project, '..\\outside.md'), undefined)
   assert.equal(resolveReviewPath(project, 'docs/reviews/1.2.md'), join(project, 'docs', 'reviews', '1.2.md'))
 })
+

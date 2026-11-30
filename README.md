@@ -47,7 +47,7 @@ For the current ticket, `bmad_loop_checkpoint` checks, in order:
 1. **The worktree actually changed** — HEAD or `git status --porcelain` differs
    from the snapshot taken when the ticket started (no free pass, even on untracked files).
 2. **Your verify commands pass** — `verifyCommands` in the config.
-3. **The review artifact is valid** when `review: required` —
+3. **A fresh-context review artifact is valid** when `review: required` —
    `docs/reviews/<ref>-review.md`, inside the project, newer than the ticket,
    ≥200 chars, names the ticket, with `verdict: pass|changes`.
 4. **The board write succeeds** — `tickets.py mark <ref> done`; only then does
@@ -62,7 +62,7 @@ a ticket tree — the tool says so rather than guessing.
 
 ## What is verified, and what is not
 
-- **Automated:** 120 unit/contract/tool tests (`node --test`), a real BMAD
+- **Automated:** 121 unit/contract/tool tests (`node --test`), a real BMAD
   integration (`npm run test:integration`), and an end-to-end loop run
   (`npm run test:e2e`) that creates a project, plans two tickets, and drives
   start → review refusal → review artifact → no-work rejection → done.
@@ -96,6 +96,7 @@ usually changes:
 |---|---|---|
 | `projectsRoot` | `~/dsh-projects` | Where projects are created (a profile patch may override it; this machine uses `D:\workspace\dsh-projects`) |
 | `defaultMode` | `bmad` | `bmad` or `loop` |
+| `epicGate` | `true` | Pause at an epic boundary until its retrospective exists |
 | `requirePlanStatus` | `true` | Refuse a checkpoint whose plan is not `built`/`done` |
 | `autoVerify` | `true` | Run the detected test command when `verifyCommands` is empty |
 | `review` | `off` | `required` demands the review artifact described above |
@@ -121,6 +122,7 @@ skills/             26 bundled BMAD v7 skills (MIT)
 docs/               detail, verification, usage, parity
 scripts/            integration and end-to-end runs (repository only)
 ```
+
 
 
 
