@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0 — a real review gate and a real end-to-end run
+
+- **The review gate is mechanical now**: `review: required` no longer accepts a sentence. The worker writes `docs/reviews/<ref>-review.md` with `verdict: pass|changes`; checkpoint validates the path is inside the project, the file is newer than the ticket started, is at least 200 characters and names the ticket, then records it. Missing/invalid artifacts spend an attempt and pause at `maxAttempts`.
+- **End-to-end loop test**: `scripts/e2e-loop.mjs` (`npm run test:e2e`) creates a real project through `bmad_task_init` (uv + bundled BMAD), plans two tickets, and drives `start → review-refused checkpoint → review-file checkpoint → no-work rejection → second ticket → run done`. It asserts the two ticket commits, `run.completed` and attempts. It passes.
+- A program/container root now names the available initiatives instead of only refusing.
+- `peerDependencies` for `@deepseek-ai/dsh-tools` (optional) and a `test:e2e` script.
+- Tests: 108 pass; integration and e2e pass.
+
 ## 0.12.0 — production hardening
 
 - **Two modes, explicit**: `bmad` (interactive, normal BMAD v7 planning/build) and `loop` (unattended) share the same project, panel and registry; README now states which to choose.

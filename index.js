@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { join, isAbsolute, normalize } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { getTask, listTasks, patchTask, putTask } from './lib/store.js'
 import { scaffoldProject, slugify, projectEntries, commitBaseline } from './lib/scaffold.js'
@@ -20,6 +21,7 @@ import {
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
 import { resolveSkillsRoot } from './lib/paths.js'
+import { resolveReviewPath, reviewProblems } from './lib/review.js'
 import { BUNDLED_SKILLS_DIR, registerBundledSkills } from './lib/bundled-skills.js'
 
 export const name = 'bmad-orchestrator'
@@ -313,7 +315,7 @@ export function apply(ctx, rawConfig) {
           `计划已确认，继续 run ${run.id} 的 ticket ${run.current.ref}（已完成 ${run.completed.length}/${run.maxTickets}）。`,
           '',
           renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker }),
-          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
           '',
           '---',
           runSummary(run),
@@ -343,7 +345,7 @@ export function apply(ctx, rawConfig) {
           `继续 run ${run.id}（已完成 ${run.completed.length}/${run.maxTickets}）的 ticket ${picked.ticket.ref}。`,
           '',
           renderDelegation(task, run, picked.ticket, { worker: config.worker }),
-          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
           '',
           '---',
           runSummary(run),
@@ -363,7 +365,7 @@ export function apply(ctx, rawConfig) {
           `继续 run ${run.id} 的 ticket ${run.current.ref}（已完成 ${run.completed.length}/${run.maxTickets}）。`,
           '',
           renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker }),
-          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+          ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
           '',
           '---',
           runSummary(run),
@@ -406,7 +408,7 @@ export function apply(ctx, rawConfig) {
       await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: at } })
       return [
         renderDelegation(task, run, picked.ticket, { worker: config.worker }),
-        ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+        ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
         '',
         '---',
         runSummary(run),
@@ -421,7 +423,7 @@ export function apply(ctx, rawConfig) {
     parameters: {
       taskId: { type: 'string', required: true, description: 'Task id returned by bmad_task_init.' },
       summary: { type: 'string', description: 'One line describing what changed and how it was verified.' },
-      review: { type: 'string', description: 'bmad-code-review conclusion; required when review=required.' },
+      reviewFile: { type: 'string', description: 'Path to the review note (required when review=required).' },
       approvePlan: { type: 'boolean', description: 'Approve a HITL/plan-checkpoint ticket that is waiting for a human.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
@@ -511,7 +513,7 @@ export function apply(ctx, rawConfig) {
                 ...problems.map((item) => `- ${item}`),
                 '',
                 renderDelegation(task, run, next.ticket, { worker: config.worker }),
-                ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+                ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
                 '',
                 '---',
                 runSummary(run),
@@ -542,23 +544,52 @@ export function apply(ctx, rawConfig) {
         ].join('\n')
       }
 
-      const review = typeof args.review === 'string' ? args.review.trim() : ''
-      if (config.review === 'required' && review.length === 0) {
-        delete run.failed
-        const attempts = (run.attempts[ref] ?? 0) + 1
-        run.attempts[ref] = attempts
-        if (attempts >= config.maxAttempts) {
-          run.status = 'paused'
-          run.failed = 'review=required，但多次 checkpoint 都没有提供评审结论。'
-          writeRun(task.path, run, { event: 'review-missing', ticket: ref, attempts })
-          await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
-          return [run.failed, '先跑 bmad-code-review（quick），再 bmad_loop_start 继续。', runSummary(run)].join('\n')
+      const reviewFile = typeof args.reviewFile === 'string' ? args.reviewFile.trim() : ''
+      let reviewEvidence = null
+      if (config.review === 'required') {
+        const problems = []
+        if (reviewFile.length === 0) {
+          problems.push('缺少 reviewFile 参数')
+        } else {
+          const absolute = resolveReviewPath(task.path, reviewFile)
+          if (absolute === undefined) problems.push('评审文件必须位于项目目录内')
+          else {
+            try {
+              const info = await stat(absolute)
+              const content = await readFile(absolute, 'utf8')
+              problems.push(...reviewProblems(content, {
+                ref, startedAt: run.current.startedAt, mtime: info.mtimeMs,
+              }))
+              if (problems.length === 0) reviewEvidence = reviewFile
+            } catch {
+              problems.push('评审文件不存在或不可读')
+            }
+          }
         }
-        writeRun(task.path, run, { event: 'review-pending', ticket: ref, attempts })
-        return [
-          `ticket ${ref} 的工作已通过机械校验，但 review=required（第 ${attempts}/${config.maxAttempts} 次提醒）。`,
-          '先跑 bmad-code-review（quick），把结论摘要作为 review 参数再次调用 bmad_loop_checkpoint。',
-        ].join('\n')
+        if (reviewEvidence === null) {
+          delete run.failed
+          const attempts = (run.attempts[ref] ?? 0) + 1
+          run.attempts[ref] = attempts
+          if (attempts >= config.maxAttempts) {
+            run.status = 'paused'
+            run.failed = 'review=required，但没有可用的评审产物。'
+            writeRun(task.path, run, { event: 'review-missing', ticket: ref, attempts, problems })
+            await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+            return [run.failed, ...problems.map((item) => `- ${item}`), '先完成评审，再 bmad_loop_start 继续。', runSummary(run)].join('\n')
+          }
+          writeRun(task.path, run, { event: 'review-pending', ticket: ref, attempts, problems })
+          const target = `docs/reviews/${ref}-review.md`
+          return [
+            `ticket ${ref} 的工作已通过机械校验，但 review=required（第 ${attempts}/${config.maxAttempts} 次提醒）。`,
+            ...problems.map((item) => `- ${item}`),
+            '',
+            '把这次评审交给一个独立 subagent（adversarial lens），要求它：',
+            `1. 在项目根目录看 \`git status --short\` 与 \`git diff\`；`,
+            `2. 用 bmad-review 的 adversarial 镜头审本次改动；`,
+            `3. 把结论写到 \`${target}\`，frontmatter 含 \`verdict: pass\` 或 \`verdict: changes\`，正文必须提到 ${ref}，至少 200 字符；`,
+            `4. 完成后再次调用 \`bmad_loop_checkpoint\`，传 \`reviewFile: "${target}"\`。`,
+          ].join('\n')
+        }
       }
 
       // The orchestrator owns the commit, like bmad-loop: one commit per ticket.
@@ -594,7 +625,7 @@ export function apply(ctx, rawConfig) {
       run.completed.push({ ref, title: run.current.title, at: new Date().toISOString(), summary: args.summary ?? null })
       delete run.failed
       run.current = undefined
-      writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: review.length > 0 ? review : null })
+      writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: reviewEvidence })
 
       if (run.completed.length >= run.maxTickets) {
         const left = await pickTicket(task)
@@ -681,7 +712,7 @@ export function apply(ctx, rawConfig) {
         `ticket ${ref} 已完成并通过校验。`,
         '',
         renderDelegation(task, run, picked.ticket, { worker: config.worker }),
-        ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论放进 checkpoint 的 review 参数。'] : []),
+        ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
         '',
         '---',
         runSummary(run),
@@ -842,3 +873,4 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+

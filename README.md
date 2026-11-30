@@ -55,12 +55,15 @@ In the profile patch (`cordis.patch.yml` of this bundle), under the `bmad-orches
 | `maxDeferred` | `5` | Consecutive deferrals before the run pauses (systemic failure) |
 | `review` | `off` | `required` makes checkpoint demand a `bmad-code-review` conclusion |
 
-## Verify
+## Verify (from the repository)
 
 ```bash
-node --test                     # 105 unit, contract and tool-layer tests (no uv needed); includes a check that the bundled skills ship and load
-node scripts/integration.mjs    # real BMAD project + ticket tree, ~1 min
+node --test                     # 108 unit, contract and tool-layer tests (no uv needed)
+npm run test:integration        # real BMAD project + ticket tree, ~1 min
+npm run test:e2e                # real project, two tickets, review gate, ~1 min
 ```
+
+The package ships the runtime only; `test/` and `scripts/` are not in the tarball.
 
 See [docs/VERIFICATION.md](docs/VERIFICATION.md) for what is and is not covered.
 

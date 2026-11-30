@@ -6,7 +6,7 @@ What was actually executed, and what it proves.
 
 | Command | Covers | Result |
 |---|---|---|
-| `node --test` | 105 unit/contract/tool tests: task registry, skills-root resolution, progress summarizer, run persistence, worktree evidence, state guards, resume pinning, clean start, environment faults, verify quoting, delegation prompts, TASK.md sync, panel client contract, **board aggregation**, **bundled skill frontmatter/catalog/provider**, **historical session matching** and **tool handlers driven through a stubbed `dsh-tools`** | **105 passed / 0 failed** |
+| `node --test` | 108 unit/contract/tool tests: task registry, skills-root resolution, progress summarizer, run persistence, worktree evidence, state guards, resume pinning, clean start, environment faults, verify quoting, delegation prompts, TASK.md sync, panel client contract, **board aggregation**, **bundled skill frontmatter/catalog/provider**, **historical session matching** and **tool handlers driven through a stubbed `dsh-tools`** | **108 passed / 0 failed** |
 | `node scripts/integration.mjs` | Full deterministic core against a **real** BMAD v7 project: `bmad setup` → initial commit → ticket tree → `tickets.py next` → "no work fails / untracked work passes" evidence check → commit → `tickets.py mark done` → **unknown ref refused** → progress rollup → run/journal → **panel overview + project detail routes** | **all checks passed** |
 
 The integration run prints its steps; expected tail:
@@ -179,3 +179,15 @@ node scripts/integration.mjs    # ~1 min, needs uv + BMAD skills installed
 | Environment faults charged an attempt | `isEnvFault` (126/127/`envFaultRc`) pauses without charging | unit test |
 
 
+
+
+
+## End-to-end loop (0.13.0)
+
+`npm run test:e2e` copies the plugin beside a stub of `@deepseek-ai/dsh-tools`,
+creates a real project through `bmad_task_init` (uv + bundled BMAD), plans two
+tickets, and drives the real handlers: `bmad_loop_start` → checkpoint without a
+review artifact (refused) → checkpoint with `docs/reviews/1.1-review.md` →
+no-work checkpoint on ticket 2 (rejected) → checkpoint with `1.2-review.md` →
+run done. It asserts two ticket commits, `run.completed.length === 2` and the
+recorded attempts. Result: **E2E LOOP PASSED**.

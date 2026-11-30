@@ -148,6 +148,7 @@ test('a container root is an actionable error, not an empty tree', () => {
   const root = classifyTicketList({ initiatives: [{ slug: 'initiative-a' }] })
   assert.equal(root.ok, false)
   assert.match(root.error, /容器根/)
+  assert.match(root.error, /initiative-a/)
   const leaf = classifyTicketList({ ready_to_start: [], in_progress: [], ready_to_refine: [], blocked: [] })
   assert.equal(leaf.ok, true)
   assert.equal(pickOutcome(leaf).kind, 'empty')
