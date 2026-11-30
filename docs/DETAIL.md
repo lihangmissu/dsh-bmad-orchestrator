@@ -73,10 +73,13 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 |---|---|---|
 | `projectsRoot` | `~/dsh-projects` | Where task projects are created. |
 | `defaultMode` | `bmad` | `bmad` (interactive) or `loop` (start the loop by default). |
-| `bmadSkillPath` | `~/.agents/skills/bmad` | BMAD skill used to install `_bmad/` and locate `tickets.py`. |
+| `bmadSkillPath` | the bundled `skills/bmad` when present, otherwise `~/.agents/skills/bmad` | BMAD skill used to install `_bmad/` and locate `tickets.py`. |
 | `verifyCommands` | `[]` | Commands run at every checkpoint, e.g. `["npm test"]`. |
 | `maxTickets` | `5` | Tickets per run when the caller does not pass `maxTickets`. |
-| `maxAttempts` | `2` | Failed checkpoints for one ticket before the run pauses. |
+| `maxAttempts` | `2` | Failed checkpoints for one ticket before it is paused or deferred. |
+| `deferOnExhausted` | `true` | Mark the exhausted ticket blocked and continue with the next one. |
+| `maxDeferred` | `5` | Consecutive deferrals before the run pauses (systemic failure). |
+| `review` | `off` | `required` demands `docs/reviews/<ref>-review.md` with `verdict:`; validated by the checkpoint. |
 | `worker` | `subagent` | `subagent` runs each ticket in a fresh child session; `self` builds in the orchestrator session. |
 | `envFaultRc` | `75` | A verify command exiting 126, 127 or this code is an environment fault (pauses, no attempt charged). |
 | `allowDirtyBaseline` | `false` | Start a run on a dirty worktree (the ticket commit would then include those edits). |
