@@ -178,6 +178,18 @@ test('the project lock is exclusive and released', async () => {
   again()
 })
 
+test('a foreign lock file blocks, a stale one is taken over', async () => {
+  const dir = await project()
+  const lockFile = join(stateDir(dir), 'lock')
+  await mkdir(stateDir(dir), { recursive: true })
+  await writeFile(lockFile, JSON.stringify({ pid: 999999, at: Date.now() }), 'utf8')
+  assert.equal(acquireProject(dir), undefined)
+  await writeFile(lockFile, JSON.stringify({ pid: 999999, at: Date.now() - 7 * 60 * 60 * 1000 }), 'utf8')
+  const release = acquireProject(dir)
+  assert.equal(typeof release, 'function')
+  release()
+})
+
 test('126/127 and the configured rc are environment faults, not code failures', () => {
   assert.equal(isEnvFault(126), true)
   assert.equal(isEnvFault(127), true)
