@@ -16,7 +16,7 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { projectProgress } from './lib/progress.js'
 import {
-  acquireProject, amendTicketCommit, bmadVersion, commitTicket, epicNeedsClosure, findTicket, planStatusProblem, statusTickets, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
+  acquireProject, amendTicketCommit, bmadVersion, commitTicket, epicNeedsClosure, findTicket, planStatusProblem, statusTickets, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, resumeEmptyAction, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
@@ -379,12 +379,20 @@ export function apply(ctx, rawConfig) {
         const run = decision.run
         const picked = await pickTicket(task)
         if (picked.failed === true) return picked.error
-        if (picked.empty === true) {
+        const emptyAction = resumeEmptyAction(picked)
+        if (emptyAction === 'paused') {
           run.status = 'paused'
           run.failed = picked.reason
           writeRun(task.path, run, { event: 'paused', reason: picked.reason })
           await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
           return [picked.reason, '已保留原 run 记录；处理后再 bmad_loop_start。', runSummary(run)].join('\n')
+        }
+        if (emptyAction === 'done') {
+          run.status = 'done'
+          run.finishedAt = new Date().toISOString()
+          writeRun(task.path, run, { event: 'run-done', reason: 'resume-empty' })
+          await patchTask(task.id, { status: 'done', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return ['没有剩余 ticket，run 收尾。', runSummary(run)].join('\n')
         }
         const git = await gitState(task.path)
         const dirtyProblem = startDirtyProblem(git, config)
@@ -1011,6 +1019,7 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
 
 
 

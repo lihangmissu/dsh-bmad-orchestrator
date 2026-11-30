@@ -62,7 +62,7 @@ a ticket tree — the tool says so rather than guessing.
 
 ## What is verified, and what is not
 
-- **Automated:** 121 unit/contract/tool tests (`node --test`), a real BMAD
+- **Automated:** 122 unit/contract/tool tests (`node --test`), a real BMAD
   integration (`npm run test:integration`), and an end-to-end loop run
   (`npm run test:e2e`) that creates a project, plans two tickets, and drives
   start → review refusal → review artifact → no-work rejection → done.
@@ -124,6 +124,7 @@ skills/             26 bundled BMAD v7 skills (MIT)
 docs/               detail, verification, usage, parity
 scripts/            integration and end-to-end runs (repository only)
 ```
+
 
 
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 — resume-empty closes instead of pausing
+
+- A paused run with no current ticket and no remaining tickets/blockers/refinements now marks the run `done` on `bmad_loop_start` (previously it paused with "没有可开工的 ticket", which is why the clean 1.0 run ended paused after its epic gate).
+- `resumeEmptyAction()` covers done/paused/ticket; 122 tests pass; e2e passes.
+
 ## 1.0.0 — scope frozen
 
 - Feature work stops here. `docs/SCOPE.md` lists what is shipped and what is a
@@ -295,6 +300,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

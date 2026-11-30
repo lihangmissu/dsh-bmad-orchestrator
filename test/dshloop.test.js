@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, approvalKind, bmadVersion, classifyTicketList, epicNeedsClosure, evidenceProblems, isEnvFault, needsApproval, planStatusProblem, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
+  acquireProject, approvalKind, bmadVersion, classifyTicketList, epicNeedsClosure, evidenceProblems, isEnvFault, needsApproval, planStatusProblem, reviewOnlyChange, resumeEmptyAction, nextTicketState, pickOutcome, readRun, renderDelegation,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
   startDirtyProblem, stateDir, workChanged, writeRun,
 } from '../lib/dshloop.js'
@@ -214,6 +214,13 @@ test('an epic closes only when every ticket is done or dropped', () => {
   assert.equal(epicNeedsClosure(board, 'epic-missing'), false)
 })
 
+test('a paused run with nothing left closes as done', () => {
+  assert.equal(resumeEmptyAction({ empty: true, blocked: false, refine: false }), 'done')
+  assert.equal(resumeEmptyAction({ empty: true, blocked: true }), 'paused')
+  assert.equal(resumeEmptyAction({ empty: true, refine: true }), 'paused')
+  assert.equal(resumeEmptyAction({ ticket: { ref: '1.1' } }), 'ticket')
+})
+
 test('a corrupt or null run file is backed up and ignored', async () => {  const dir = await project()
   await mkdir(stateDir(dir), { recursive: true })
   await writeFile(join(stateDir(dir), 'run.json'), 'null', 'utf8')
@@ -323,6 +330,7 @@ test('the ticket prompt names the ticket and forbids marking it done', () => {
   assert.match(prompt, /bmad_loop_checkpoint/)
   assert.doesNotMatch(prompt, /tickets\.py mark/)
 })
+
 
 
 
