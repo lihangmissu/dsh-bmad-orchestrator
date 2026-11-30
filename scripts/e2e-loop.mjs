@@ -132,6 +132,7 @@ assert(typeof run.completed[0].commit === 'string' && run.completed[0].commit.le
 assert(run.attempts['1.2'] === 2, `expected no-work plus review-miss attempts, got ${JSON.stringify(run.attempts)}`)
 const log = git('log', '--oneline').stdout
 assert((log.match(/ticket 1\./g) ?? []).length === 2, 'expected two ticket commits')
+assert(git('log', '--format=%B').stdout.includes('Bmad-Ticket: 1.1'), 'ticket commit trailer missing')
 assert(git('status', '--porcelain').stdout.trim() === '', 'worktree left dirty after the run')
 console.log('· ticket 2 committed, run done, two ticket commits, attempts recorded, worktree clean')
 console.log('\nE2E LOOP PASSED')

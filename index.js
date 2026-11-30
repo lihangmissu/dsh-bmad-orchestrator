@@ -16,7 +16,7 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { projectProgress } from './lib/progress.js'
 import {
-  acquireProject, amendTicketCommit, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, needsApproval, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
+  acquireProject, amendTicketCommit, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
@@ -312,10 +312,14 @@ export function apply(ctx, rawConfig) {
         return '该 run 处于不一致状态（running 但没有当前 ticket，通常是上次崩溃留下的）。先 bmad_loop_stop 清理，再重新开始。'
       }
       if (decision.action === 'awaiting') {
+        if (decision.run.awaitingKind === 'hitl') {
+          return `ticket ${decision.run.current?.ref ?? '?'} 是 HITL（需要人工完成），loop 不会派发给子 agent；请人工完成或跳过这张票。`
+        }
         if (args.approvePlan !== true) {
-          return `ticket ${decision.run.current?.ref ?? '?'} 需要人工确认（HITL / 计划确认）。检查 plan 后传 approvePlan: true 再启动。`
+          return `ticket ${decision.run.current?.ref ?? '?'} 需要计划确认。检查 plan 后传 approvePlan: true 再启动。`
         }
         const run = decision.run
+        delete run.awaitingKind
         const listing = await nextTickets(task.path, skillsRoot)
         const resumeProblem = resumeTicketProblem(listing, run.current.ref)
         if (resumeProblem !== undefined) return resumeProblem
@@ -347,14 +351,17 @@ export function apply(ctx, rawConfig) {
         const git = await gitState(task.path)
         const dirtyProblem = startDirtyProblem(git, config)
         if (dirtyProblem !== undefined) return dirtyProblem
-        if (needsApproval(picked.ticket) && args.approvePlan !== true) {
+        const kind = approvalKind(picked.ticket)
+        if (kind === 'hitl' || (kind === 'plan' && args.approvePlan !== true)) {
           run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title)
           run.status = 'awaiting-operator'
-          writeRun(task.path, run, { event: 'awaiting-plan', ticket: picked.ticket.ref })
+          run.awaitingKind = kind
+          writeRun(task.path, run, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
           await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
           return [
-            `待续的 ticket ${picked.ticket.ref} 需要人工确认（HITL / 计划确认）。`,
-            '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
+            kind === 'hitl'
+              ? `待续的 ticket ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`
+              : `待续的 ticket ${picked.ticket.ref} 需要计划确认。检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。`,
           ].join('\n')
         }
         run.status = 'running'
@@ -400,22 +407,26 @@ export function apply(ctx, rawConfig) {
       const dirtyProblem = startDirtyProblem(git, config)
       if (dirtyProblem !== undefined) return dirtyProblem
       const at = new Date().toISOString()
-      if (needsApproval(picked.ticket) && args.approvePlan !== true) {
+      const kind = approvalKind(picked.ticket)
+      if (kind === 'hitl' || (kind === 'plan' && args.approvePlan !== true)) {
         const waiting = {
           id: `run-${Date.now().toString(36)}`,
           startedAt: at,
           maxTickets: maxTicketsFor(args, config),
           status: 'awaiting-operator',
+          awaitingKind: kind,
           completed: [],
           attempts: {},
           current: nextTicketState(git, picked.ticket.ref, picked.ticket.title),
         }
-        writeRun(task.path, waiting, { event: 'awaiting-plan', ticket: picked.ticket.ref })
+        writeRun(task.path, waiting, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
         await patchTask(task.id, { status: 'awaiting', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null })
-        return [
-          `ticket ${picked.ticket.ref} 需要人工确认（HITL / 计划确认），已暂停等待。`,
-          '检查这个 ticket 的 plan 后，传 approvePlan: true 再 bmad_loop_start。',
-        ].join('\n')
+        return kind === 'hitl'
+          ? [`ticket ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`, '人工完成或跳过这张票后，bmad_loop_start 继续。'].join('\n')
+          : [
+            `ticket ${picked.ticket.ref} 需要计划确认，已暂停等待。`,
+            '检查这个 ticket 的 plan 后，传 approvePlan: true 再 bmad_loop_start。',
+          ].join('\n')
       }
       const run = {
         id: `run-${Date.now().toString(36)}`,
@@ -542,13 +553,17 @@ export function apply(ctx, rawConfig) {
             const next = await pickTicket(task)
             if (next.ticket) {
               run.current = nextTicketState(await gitState(task.path), next.ticket.ref, next.ticket.title)
-              if (needsApproval(next.ticket)) {
+              const nextKind = approvalKind(next.ticket)
+              if (nextKind !== null) {
                 run.status = 'awaiting-operator'
-                writeRun(task.path, run, { event: 'awaiting-plan', ticket: next.ticket.ref })
+                run.awaitingKind = nextKind
+                writeRun(task.path, run, { event: nextKind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: next.ticket.ref })
                 await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
                 return [
-                  `ticket ${ref} 已跳过；下一张 ${next.ticket.ref} 需要人工确认，已暂停。`,
-                  '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
+                  `ticket ${ref} 已跳过；下一张 ${next.ticket.ref} 需要人工处理。`,
+                  nextKind === 'hitl'
+                    ? '它是 HITL，必须由人完成，loop 不会派发。'
+                    : '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
                   runSummary(run),
                 ].join('\n')
               }
@@ -748,14 +763,17 @@ export function apply(ctx, rawConfig) {
         ].join('\n')
       }
       run.current = nextTicketState(await gitState(task.path), picked.ticket.ref, picked.ticket.title)
-      if (needsApproval(picked.ticket)) {
+      const nextKind = approvalKind(picked.ticket)
+      if (nextKind !== null) {
         run.status = 'awaiting-operator'
-        writeRun(task.path, run, { event: 'awaiting-plan', ticket: picked.ticket.ref })
+        run.awaitingKind = nextKind
+        writeRun(task.path, run, { event: nextKind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
         await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
         return [
           `ticket ${ref} 已完成并通过校验。`,
-          `下一张 ${picked.ticket.ref} 需要人工确认（HITL / 计划确认），已暂停等待。`,
-          '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
+          nextKind === 'hitl'
+            ? `下一张 ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`
+            : `下一张 ${picked.ticket.ref} 需要计划确认，已暂停。检查 plan 后用 bmad_loop_start({ approvePlan: true }) 继续。`,
           runSummary(run),
         ].join('\n')
       }
@@ -926,6 +944,8 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
+
 
 
 

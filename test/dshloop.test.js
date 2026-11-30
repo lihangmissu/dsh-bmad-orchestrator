@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
+  acquireProject, approvalKind, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
   startDirtyProblem, stateDir, workChanged, writeRun,
 } from '../lib/dshloop.js'
@@ -161,6 +161,9 @@ test('HITL and plan-checkpoint tickets need approval', () => {
   assert.equal(needsApproval({ plan_checkpoint: true }), true)
   assert.equal(needsApproval({ hitl: false }), false)
   assert.equal(needsApproval(undefined), false)
+  assert.equal(approvalKind({ hitl: true }), 'hitl')
+  assert.equal(approvalKind({ plan_checkpoint: true }), 'plan')
+  assert.equal(approvalKind({}), null)
 })
 
 test('a worktree whose only change is the review artifact is not work', () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1 — upstream-alignment fixes
+
+- **HITL is never dispatched**: `hitl` tickets park and cannot be released with `approvePlan`; `plan_checkpoint` is the only ticket that `approvePlan` releases. The awaiting run records `awaitingKind`.
+- **Ticket commits carry `Bmad-Ticket: <ref>`**, matching bmad-loop's trailer convention; the e2e asserts it.
+- Upstream review record: `docs/reviews/2026-11-30-upstream-alignment.md` (context, BMAD usage, git, what still differs).
+# Changelog
+
 ## 0.14.0 — the loop now verifies what it claims
 
 The dogfood runs showed the checkpoint accepting tickets with `verifyCommands: []`: it compared git state, read the worker's summary, and never ran a test. Fixed:
@@ -250,6 +257,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 
