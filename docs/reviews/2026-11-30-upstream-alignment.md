@@ -37,7 +37,7 @@ Sources:
 7. **plan_checkpoint** is still a boolean approval, not the official two-mode behavior (refined pause vs planning-leg halt + `ready-for-dev` verification).
 8. **No epic boundary/retrospective**: official pauses after each epic and runs `bmad-retrospective`; ours continues.
 9. **No deferred ledger/gates**: only `run.deferred`; no `deferred-work.md` harvest and no `gate:` handling.
-10. **No plan-status read-back**: we mark done without confirming the plan reached `built`/`ready-for-dev`, and we do not read back the mark.
+10. **Plan-status gate added in 0.16.0**: the checkpoint reads the plan and refuses `draft`/`ready-for-dev`; the mark is still not read back.
 
 ### Git
 
@@ -65,4 +65,5 @@ Sources:
 4. **Deferred ledger**: harvest `deferred:` from plans into `deferred-work.md`; honor `gate:` when picking.
 5. **Store layouts + `Bmad-Plan` trailer**; worktree only when the same repo is shared.
 6. Token budgets only when DSH exposes usage.
+
 

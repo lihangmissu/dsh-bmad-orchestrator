@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, approvalKind, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
+  acquireProject, approvalKind, bmadVersion, classifyTicketList, evidenceProblems, isEnvFault, needsApproval, planStatusProblem, reviewOnlyChange, nextTicketState, pickOutcome, readRun, renderDelegation,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
   startDirtyProblem, stateDir, workChanged, writeRun,
 } from '../lib/dshloop.js'
@@ -186,8 +186,21 @@ test('the worker prompt carries the DSH equivalent of the ticket route', () => {
   assert.match(prompt, /把输出里所有 \{ticket_args\} 替换为 1\.2/)
 })
 
-test('a corrupt or null run file is backed up and ignored', async () => {
+test('a ticket is only accepted when its plan is built or done', async () => {
   const dir = await project()
+  const plan = join(dir, 'story-1-plan.md')
+  const found = { ok: true, plan }
+  assert.match(planStatusProblem(found), /不存在/)
+  await writeFile(plan, '---\nticket: 1\nstatus: draft\n---\n', 'utf8')
+  assert.match(planStatusProblem(found), /draft/)
+  await writeFile(plan, '---\nticket: 1\nstatus: built\n---\n', 'utf8')
+  assert.equal(planStatusProblem(found), undefined)
+  await writeFile(plan, '---\nticket: 1\nstatus: done\n---\n', 'utf8')
+  assert.equal(planStatusProblem(found), undefined)
+  assert.match(planStatusProblem({ ok: false, error: 'boom' }), /boom/)
+})
+
+test('a corrupt or null run file is backed up and ignored', async () => {  const dir = await project()
   await mkdir(stateDir(dir), { recursive: true })
   await writeFile(join(stateDir(dir), 'run.json'), 'null', 'utf8')
   assert.equal(readRun(dir), undefined)
@@ -296,4 +309,5 @@ test('the ticket prompt names the ticket and forbids marking it done', () => {
   assert.match(prompt, /bmad_loop_checkpoint/)
   assert.doesNotMatch(prompt, /tickets\.py mark/)
 })
+
 

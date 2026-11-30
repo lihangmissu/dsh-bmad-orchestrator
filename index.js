@@ -16,7 +16,7 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { projectProgress } from './lib/progress.js'
 import {
-  acquireProject, amendTicketCommit, bmadVersion, commitTicket, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
+  acquireProject, amendTicketCommit, bmadVersion, commitTicket, findTicket, planStatusProblem, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, reviewOnlyChange, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
@@ -62,6 +62,7 @@ function resolveConfig(config) {
     maxAttempts: positive(config?.maxAttempts, 2),
     maxDeferred: positive(config?.maxDeferred, 5),
     maxEnvPauses: positive(config?.maxEnvPauses, 3),
+    requirePlanStatus: config?.requirePlanStatus !== false,
     worker: config?.worker === 'self' ? 'self' : 'subagent',
     review: config?.review === 'required' ? 'required' : 'off',
     deferOnExhausted: config?.deferOnExhausted !== false,
@@ -519,6 +520,13 @@ export function apply(ctx, rawConfig) {
         ].join('\n')
       }
 
+      const found = await findTicket(task.path, skillsRoot, ref)
+      const planPath = found.ok === true ? found.plan : undefined
+      if (config.requirePlanStatus) {
+        const planProblem = planStatusProblem(found)
+        if (planProblem !== undefined) problems.push(planProblem)
+      }
+
       if (problems.length > 0) {
         const attempts = (run.attempts[ref] ?? 0) + 1
         run.attempts[ref] = attempts
@@ -655,7 +663,7 @@ export function apply(ctx, rawConfig) {
       }
 
       // The orchestrator owns the commit, like bmad-loop: one commit per ticket.
-      const committed = await commitTicket(task.path, ref, run.current.title)
+      const committed = await commitTicket(task.path, ref, run.current.title, { plan: planPath })
       if (!committed.ok) {
         run.status = 'paused'
         run.failed = committed.error
@@ -945,6 +953,7 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
 
 
 

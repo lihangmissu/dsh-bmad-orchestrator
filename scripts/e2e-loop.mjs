@@ -30,7 +30,7 @@ await writeFile(join(sandbox, 'node_modules', '@deepseek-ai', 'dsh-tools', 'inde
 
 const load = (relative) => import(pathToFileURL(join(sandbox, relative)).href)
 const { apply } = await load('index.js')
-const { readRun } = await load('lib/dshloop.js')
+const { readRun, findTicket } = await load('lib/dshloop.js')
 
 const tools = new Map()
 const ctx = {
@@ -95,6 +95,9 @@ assert(start.includes('subagent('), 'start did not return a delegation')
 console.log('· loop started with a delegation for ticket 1')
 
 await writeFile(join(task.path, 'a.txt'), 'first\n', 'utf8')
+const plan1 = await findTicket(task.path, join(pluginRoot, 'skills'), '1.1')
+assert(plan1.ok === true, 'find 1.1 failed: ' + JSON.stringify(plan1))
+await writeFile(plan1.plan, '---\nticket: 1\nstatus: built\n---\n\n# plan\n', 'utf8')
 const gate = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt' })
 assert(gate.includes('review=required'), `review gate did not fire: ${gate}`)
 console.log('· review gate refused a checkpoint without an artifact')
@@ -114,6 +117,9 @@ assert(rejected.includes('未通过校验'), `no-work checkpoint was not rejecte
 console.log('· no-work checkpoint rejected')
 
 await writeFile(join(task.path, 'b.txt'), 'second\n', 'utf8')
+const plan2 = await findTicket(task.path, join(pluginRoot, 'skills'), '1.2')
+assert(plan2.ok === true, 'find 1.2 failed: ' + JSON.stringify(plan2))
+await writeFile(plan2.plan, '---\nticket: 2\nstatus: built\n---\n\n# plan\n', 'utf8')
 const gate2 = await call('bmad_loop_checkpoint', { taskId, summary: 'add b.txt' })
 assert(gate2.includes('review=required'), `review gate did not fire for ticket 2: ${gate2}`)
 await writeFile(join(task.path, 'docs', 'reviews', '1.2-review.md'), [
@@ -136,3 +142,5 @@ assert(git('log', '--format=%B').stdout.includes('Bmad-Ticket: 1.1'), 'ticket co
 assert(git('status', '--porcelain').stdout.trim() === '', 'worktree left dirty after the run')
 console.log('· ticket 2 committed, run done, two ticket commits, attempts recorded, worktree clean')
 console.log('\nE2E LOOP PASSED')
+
+

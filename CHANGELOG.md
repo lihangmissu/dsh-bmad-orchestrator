@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0 — plan-status gate and Bmad-Plan trailer
+
+- **A checkpoint now refuses a ticket whose plan is not `built`/`done`.** It runs `tickets.py find <ref>`, reads the plan frontmatter and, unless `requirePlanStatus: false`, treats `draft`/`ready-for-dev`/missing plans as a failed attempt. This closes the gap where the loop accepted "code changed" while `bmad-build-auto` had not finished its plan.
+- **Ticket commits carry `Bmad-Plan: <path>`** alongside `Bmad-Ticket: <ref>`.
+- The e2e now simulates a real build result (writes `ticket: N`, `status: built` before checkpoint) and still passes; a unit test covers draft/built/done/missing.
+- The worker prompt's fallback path also requires writing the plan as `ticket: <id>`, `status: built`.
+- Tests: 118 pass; integration and e2e pass.
+# Changelog
+
 ## 0.15.0 — DSH equivalent of `bmad-build-auto ticket <ref>`
 
 DSH's skill tool cannot pass an argument, so the worker could not invoke the official ticket route and fell back to "read the leaf and implement". The worker prompt now carries the exact route:
@@ -268,6 +277,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 
