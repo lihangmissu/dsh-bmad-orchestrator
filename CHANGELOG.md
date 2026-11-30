@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0 — DSH equivalent of `bmad-build-auto ticket <ref>`
+
+DSH's skill tool cannot pass an argument, so the worker could not invoke the official ticket route and fell back to "read the leaf and implement". The worker prompt now carries the exact route:
+
+```
+uv run --no-cache _bmad/scripts/render_skill.py --project-root . --skill <skills>/bmad-build-auto --require-version 2
+```
+
+and instructs the worker to replace every `{ticket_args}` in the rendered workflow (and in the step files it reads) with the ticket ref, then follow it. If rendering fails, it falls back explicitly and records why. A unit test pins the prompt.
+# Changelog
+
 ## 0.14.1 — upstream-alignment fixes
 
 - **HITL is never dispatched**: `hitl` tickets park and cannot be released with `approvePlan`; `plan_checkpoint` is the only ticket that `approvePlan` releases. The awaiting run records `awaitingKind`.
@@ -257,6 +268,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

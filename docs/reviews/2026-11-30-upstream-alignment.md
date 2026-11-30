@@ -32,7 +32,7 @@ Sources:
 
 ### BMAD usage
 
-5. **Biggest gap**: the worker prompt does not dispatch the official route `bmad-build-auto ticket <ref>`; it tells the worker to read the leaf and implement. DSH's `skill` tool cannot pass the `ticket <ref>` argument, so the build skill's ticket lifecycle (plan status, checkpoints, deferred findings, result JSON) is bypassed.
+5. **Fixed in 0.15.0 as a DSH equivalent**: DSH's `skill` tool cannot pass `ticket <ref>`, so the worker now renders `bmad-build-auto` with `render_skill.py` and substitutes `{ticket_args}` with the ref before following the workflow. It falls back explicitly when rendering fails.
 6. **HITL semantics** were wrong: `approvePlan` let a subagent build a `hitl` ticket. Official behavior never dispatches hitl. Fixed in 0.14.1: hitl parks and cannot be released by `approvePlan`; `plan_checkpoint` is the only approval gate.
 7. **plan_checkpoint** is still a boolean approval, not the official two-mode behavior (refined pause vs planning-leg halt + `ready-for-dev` verification).
 8. **No epic boundary/retrospective**: official pauses after each epic and runs `bmad-retrospective`; ours continues.
@@ -65,3 +65,4 @@ Sources:
 4. **Deferred ledger**: harvest `deferred:` from plans into `deferred-work.md`; honor `gate:` when picking.
 5. **Store layouts + `Bmad-Plan` trailer**; worktree only when the same repo is shared.
 6. Token budgets only when DSH exposes usage.
+

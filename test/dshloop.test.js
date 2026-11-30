@@ -179,6 +179,13 @@ test('a worker prompt tells a depth-0 subagent what to do about review', () => {
   assert.match(prompt, /verdict: pass/)
 })
 
+test('the worker prompt carries the DSH equivalent of the ticket route', () => {
+  const prompt = renderWorkerPrompt({ path: 'D:\\proj' }, { id: 'run-1' }, { ref: '1.2', title: 'T' }, { skillsDir: 'D:\\skills' })
+  assert.match(prompt, /render_skill\.py/)
+  assert.match(prompt, /bmad-build-auto/)
+  assert.match(prompt, /把输出里所有 \{ticket_args\} 替换为 1\.2/)
+})
+
 test('a corrupt or null run file is backed up and ignored', async () => {
   const dir = await project()
   await mkdir(stateDir(dir), { recursive: true })

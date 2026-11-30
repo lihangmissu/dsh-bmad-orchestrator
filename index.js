@@ -5,7 +5,7 @@
  * (`_bmad/` installed), then drive it with the BMAD skills or with bmad-loop.
  */
 import { randomUUID } from 'node:crypto'
-import { join, isAbsolute, normalize } from 'node:path'
+import { dirname, join, isAbsolute, normalize } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -102,6 +102,7 @@ function describeTask(task) {
 export function apply(ctx, rawConfig) {
   const config = resolveConfig(rawConfig)
   const skillsRoot = resolveSkillsRoot(config.bmadSkillPath)
+  const skillsDir = dirname(config.bmadSkillPath)
   registerBundledSkills(ctx)
   ctx.logger?.info?.(`bmad-orchestrator: projects root ${config.projectsRoot}`)
 
@@ -330,7 +331,7 @@ export function apply(ctx, rawConfig) {
         return [
           `计划已确认，继续 run ${run.id} 的 ticket ${run.current.ref}（已完成 ${run.completed.length}/${run.maxTickets}）。`,
           '',
-          renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker, review: config.review }),
+          renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker, review: config.review, skillsDir }),
           ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
           '',
           '---',
@@ -373,7 +374,7 @@ export function apply(ctx, rawConfig) {
         return [
           `继续 run ${run.id}（已完成 ${run.completed.length}/${run.maxTickets}）的 ticket ${picked.ticket.ref}。`,
           '',
-          renderDelegation(task, run, picked.ticket, { worker: config.worker, review: config.review }),
+          renderDelegation(task, run, picked.ticket, { worker: config.worker, review: config.review, skillsDir }),
           ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
           '',
           '---',
@@ -393,7 +394,7 @@ export function apply(ctx, rawConfig) {
         return [
           `继续 run ${run.id} 的 ticket ${run.current.ref}（已完成 ${run.completed.length}/${run.maxTickets}）。`,
           '',
-          renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker, review: config.review }),
+          renderDelegation(task, run, { ref: run.current.ref, title: run.current.title }, { worker: config.worker, review: config.review, skillsDir }),
           ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
           '',
           '---',
@@ -440,7 +441,7 @@ export function apply(ctx, rawConfig) {
       writeRun(task.path, run, { event: 'start', ticket: picked.ticket.ref })
       await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: at } })
       return [
-        renderDelegation(task, run, picked.ticket, { worker: config.worker, review: config.review }),
+        renderDelegation(task, run, picked.ticket, { worker: config.worker, review: config.review, skillsDir }),
         ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
         '',
         '---',
@@ -573,7 +574,7 @@ export function apply(ctx, rawConfig) {
                 `ticket ${ref} 连续失败 ${attempts} 次，已标记 blocked 并跳过（deferred）。`,
                 ...problems.map((item) => `- ${item}`),
                 '',
-                renderDelegation(task, run, next.ticket, { worker: config.worker, review: config.review }),
+                renderDelegation(task, run, next.ticket, { worker: config.worker, review: config.review, skillsDir }),
                 ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
                 '',
                 '---',
@@ -781,7 +782,7 @@ export function apply(ctx, rawConfig) {
       return [
         `ticket ${ref} 已完成并通过校验。`,
         '',
-        renderDelegation(task, run, picked.ticket, { worker: config.worker, review: config.review }),
+        renderDelegation(task, run, picked.ticket, { worker: config.worker, review: config.review, skillsDir }),
         ...(config.review === 'required' ? ['', '实现后先跑 bmad-code-review（quick），把结论写到 docs/reviews/<ref>-review.md，checkpoint 传 reviewFile。'] : []),
         '',
         '---',
@@ -944,6 +945,7 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
 
 
 
