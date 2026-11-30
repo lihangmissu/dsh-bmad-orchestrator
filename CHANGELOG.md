@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.3 — dogfood findings
+
+- **Worker prompt handles depth-0 subagents**: if the worker cannot spawn its own reviewers, it is told to implement and self-review rather than stop; with `review: required` it also gets the exact `docs/reviews/<ref>-review.md` contract (verdict, length, ref) in the prompt, not only in the orchestrator's note.
+- **The ticket commit absorbs board-generated files**: after `tickets.py mark`, `git commit --amend` folds `*-plan.md` and similar files into the ticket commit, so a finished run leaves a clean worktree (asserted by the e2e; the dogfood project's leftover plan was folded in).
+- Tests: 112 pass; integration and e2e pass.
+# Changelog
+
 ## 0.13.2 — correctness fixes from the full review
 
 - **Lock ownership**: a random token identifies the holder; release only unlinks its own lock; a dead owner pid or a lock older than 6 h is taken over by renaming it aside first, so two contenders cannot both win.
@@ -233,6 +240,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

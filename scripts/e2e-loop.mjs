@@ -129,5 +129,6 @@ assert(run.completed.length === 2, `expected 2 completed, got ${run.completed.le
 assert(run.attempts['1.2'] === 2, `expected no-work plus review-miss attempts, got ${JSON.stringify(run.attempts)}`)
 const log = git('log', '--oneline').stdout
 assert((log.match(/ticket 1\./g) ?? []).length === 2, 'expected two ticket commits')
-console.log('· ticket 2 committed, run done, two ticket commits, attempts recorded')
+assert(git('status', '--porcelain').stdout.trim() === '', 'worktree left dirty after the run')
+console.log('· ticket 2 committed, run done, two ticket commits, attempts recorded, worktree clean')
 console.log('\nE2E LOOP PASSED')

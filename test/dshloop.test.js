@@ -169,6 +169,13 @@ test('a worktree whose only change is the review artifact is not work', () => {
   assert.equal(reviewOnlyChange(''), false)
 })
 
+test('a worker prompt tells a depth-0 subagent what to do about review', () => {
+  const prompt = renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, { ref: '1.1', title: 'T' }, { review: 'required' })
+  assert.match(prompt, /委派层级为 0/)
+  assert.match(prompt, /docs\/reviews\/1\.1-review\.md/)
+  assert.match(prompt, /verdict: pass/)
+})
+
 test('a corrupt or null run file is backed up and ignored', async () => {
   const dir = await project()
   await mkdir(stateDir(dir), { recursive: true })
