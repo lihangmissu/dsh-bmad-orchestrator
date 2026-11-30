@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0 — the loop now verifies what it claims
+
+The dogfood runs showed the checkpoint accepting tickets with `verifyCommands: []`: it compared git state, read the worker's summary, and never ran a test. Fixed:
+
+- **Auto-verify**: when no `verifyCommands` are configured, the checkpoint detects the project's test command (`npm test`, `node --test`, `python -m unittest`) and runs it; a failure spends an attempt. `autoVerify: false` disables it.
+- **Evidence is recorded**: each completed ticket now stores `commit` (SHA) and `verify` (command → result) in `run.json` and the journal, so the run record answers "what did this ticket commit and which checks passed".
+- E2E now seeds a `package.json` test script, asserts the auto-verify entry and commit SHA are recorded.
+- Tests: 116 pass; integration and e2e pass.
+# Changelog
+
 ## 0.13.3 — dogfood findings
 
 - **Worker prompt handles depth-0 subagents**: if the worker cannot spawn its own reviewers, it is told to implement and self-review rather than stop; with `review: required` it also gets the exact `docs/reviews/<ref>-review.md` contract (verdict, length, ref) in the prompt, not only in the orchestrator's note.
@@ -240,6 +250,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

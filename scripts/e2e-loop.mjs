@@ -64,6 +64,7 @@ const out = join(task.path, '_bmad-output', 'initiative-e2e')
 const epic = join(out, 'tickets', 'epic-e2e')
 await mkdir(join(epic, 'tickets'), { recursive: true })
 await writeFile(join(task.path, '_bmad', 'custom', 'config.user.toml'), '[core]\nactive_initiative = "initiative-e2e"\n', 'utf8')
+await writeFile(join(task.path, 'package.json'), JSON.stringify({ scripts: { test: 'node -e "process.exit(0)"' } }), 'utf8')
 await writeFile(join(out, 'initiative-e2e.md'), [
   '---', 'type: initiative', 'title: Loop e2e', 'refined: true', 'risk: low', '---', '',
   '# Loop e2e', '', '## Requirements', '', '- R1: two small tickets.',
@@ -126,6 +127,8 @@ assert(done2.includes('done') || done2.includes('没有可开工'), 'run did not
 const run = readRun(task.path)
 assert(run.status === 'done', `run not done: ${run.status}`)
 assert(run.completed.length === 2, `expected 2 completed, got ${run.completed.length}`)
+assert(Array.isArray(run.completed[0].verify) && run.completed[0].verify[0].includes('npm test'), 'auto-verify command was not recorded')
+assert(typeof run.completed[0].commit === 'string' && run.completed[0].commit.length > 0, 'commit sha was not recorded')
 assert(run.attempts['1.2'] === 2, `expected no-work plus review-miss attempts, got ${JSON.stringify(run.attempts)}`)
 const log = git('log', '--oneline').stdout
 assert((log.match(/ticket 1\./g) ?? []).length === 2, 'expected two ticket commits')

@@ -20,6 +20,7 @@ import {
   renderDelegation, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
+import { detectVerifyCommands } from './lib/verify.js'
 import { resolveSkillsRoot } from './lib/paths.js'
 import { resolveReviewPath, reviewProblems } from './lib/review.js'
 import { BUNDLED_SKILLS_DIR, registerBundledSkills } from './lib/bundled-skills.js'
@@ -65,6 +66,7 @@ function resolveConfig(config) {
     review: config?.review === 'required' ? 'required' : 'off',
     deferOnExhausted: config?.deferOnExhausted !== false,
     envFaultRc: Number.isFinite(config?.envFaultRc) ? config.envFaultRc : 75,
+    autoVerify: config?.autoVerify !== false,
     allowDirtyBaseline: config?.allowDirtyBaseline === true,
     allowEmptyChange: config?.allowEmptyChange === true,
   }
@@ -466,7 +468,10 @@ export function apply(ctx, rawConfig) {
 
       const verifyOutputs = []
       let envFault
-      for (const command of config.verifyCommands) {
+      const verifyCommands = config.verifyCommands.length > 0
+        ? config.verifyCommands
+        : (config.autoVerify ? detectVerifyCommands(task.path) : [])
+      for (const command of verifyCommands) {
         const result = await runVerify(command, task.path)
         verifyOutputs.push(`${command} → ${result.ok ? 'ok' : `失败（${result.code ?? 'error'}）`}`)
         if (!result.ok) {
@@ -667,12 +672,12 @@ export function apply(ctx, rawConfig) {
         const amended = await amendTicketCommit(task.path)
         if (!amended.ok) writeRun(task.path, run, { event: 'amend-failed', ticket: ref, reason: amended.error })
       }
-      run.completed.push({ ref, title: run.current.title, at: new Date().toISOString(), summary: args.summary ?? null })
+      run.completed.push({ ref, title: run.current.title, at: new Date().toISOString(), summary: args.summary ?? null, verify: verifyOutputs, commit: committed.sha ?? null, review: reviewEvidence })
       delete run.failed
       run.deferred = []
       delete run.envPauses
       run.current = undefined
-      writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: reviewEvidence })
+      writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: reviewEvidence, commit: committed.sha ?? null, verify: verifyOutputs })
 
       if (run.completed.length >= run.maxTickets) {
         const left = await pickTicket(task)
@@ -921,6 +926,7 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
 
 
 

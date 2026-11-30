@@ -96,6 +96,7 @@ usually changes:
 |---|---|---|
 | `projectsRoot` | `~/dsh-projects` | Where projects are created (a profile patch may override it; this machine uses `D:\workspace\dsh-projects`) |
 | `defaultMode` | `bmad` | `bmad` or `loop` |
+| `autoVerify` | `true` | Run the detected test command when `verifyCommands` is empty |
 | `review` | `off` | `required` demands the review artifact described above |
 
 Full table (all 13 keys): [docs/DETAIL.md](docs/DETAIL.md#configuration).
@@ -119,6 +120,7 @@ skills/             26 bundled BMAD v7 skills (MIT)
 docs/               detail, verification, usage, parity
 scripts/            integration and end-to-end runs (repository only)
 ```
+
 
 
 
