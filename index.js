@@ -60,6 +60,7 @@ function resolveConfig(config) {
     maxTickets: positive(config?.maxTickets, 5),
     maxAttempts: positive(config?.maxAttempts, 2),
     maxDeferred: positive(config?.maxDeferred, 5),
+    maxEnvPauses: positive(config?.maxEnvPauses, 3),
     worker: config?.worker === 'self' ? 'self' : 'subagent',
     review: config?.review === 'required' ? 'required' : 'off',
     deferOnExhausted: config?.deferOnExhausted !== false,
@@ -253,6 +254,10 @@ export function apply(ctx, rawConfig) {
   async function pickTicket(task) {
     const listing = await nextTickets(task.path, skillsRoot)
     const outcome = pickOutcome(listing)
+    if (outcome.kind === 'conflict') {
+      const refs = outcome.tickets.map((ticket) => ticket.ref).join('、')
+      return { failed: true, error: `另有票处于 in-progress/review：${refs}。先确认归属（bmad_loop_state），不要直接接管。` }
+    }
     if (outcome.kind === 'ticket') return { ticket: outcome.ticket }
     if (outcome.kind === 'failed') return { failed: true, error: `无法读取 ticket 树：${outcome.error}` }
     if (outcome.kind === 'blocked') {
@@ -340,6 +345,16 @@ export function apply(ctx, rawConfig) {
         const git = await gitState(task.path)
         const dirtyProblem = startDirtyProblem(git, config)
         if (dirtyProblem !== undefined) return dirtyProblem
+        if (needsApproval(picked.ticket) && args.approvePlan !== true) {
+          run.current = nextTicketState(git, picked.ticket.ref, picked.ticket.title)
+          run.status = 'awaiting-operator'
+          writeRun(task.path, run, { event: 'awaiting-plan', ticket: picked.ticket.ref })
+          await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return [
+            `待续的 ticket ${picked.ticket.ref} 需要人工确认（HITL / 计划确认）。`,
+            '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
+          ].join('\n')
+        }
         run.status = 'running'
         delete run.failed
         delete run.finishedAt
@@ -465,12 +480,22 @@ export function apply(ctx, rawConfig) {
       }
 
       if (envFault !== undefined) {
+        run.envPauses = { ...(run.envPauses ?? {}) }
+        const pauses = (run.envPauses[ref] ?? 0) + 1
+        run.envPauses[ref] = pauses
+        if (pauses >= config.maxEnvPauses) {
+          run.status = 'paused'
+          run.failed = `环境故障连续 ${pauses} 次：${envFault} 检查 verifyCommands/环境后 restart 或手工排查。`
+          writeRun(task.path, run, { event: 'environment-fault-exhausted', ticket: ref, reason: run.failed })
+          await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+          return [run.failed, runSummary(run)].join('\n')
+        }
         run.status = 'paused'
         run.failed = envFault
-        writeRun(task.path, run, { event: 'environment-fault', ticket: ref, reason: envFault })
+        writeRun(task.path, run, { event: 'environment-fault', ticket: ref, reason: envFault, pauses })
         await patchTask(task.id, { status: 'blocked', sessionId: exec.agent?.id ?? task.sessionId ?? null })
         return [
-          `环境故障，本次**不计入尝试**：${envFault}`,
+          `环境故障（第 ${pauses}/${config.maxEnvPauses} 次，本次**不计入尝试**）：${envFault}`,
           '修好环境（依赖、服务、路径）后再次 `bmad_loop_start`，会从这个 ticket 继续。',
           '',
           runSummary(run),
@@ -512,6 +537,16 @@ export function apply(ctx, rawConfig) {
             const next = await pickTicket(task)
             if (next.ticket) {
               run.current = nextTicketState(await gitState(task.path), next.ticket.ref, next.ticket.title)
+              if (needsApproval(next.ticket)) {
+                run.status = 'awaiting-operator'
+                writeRun(task.path, run, { event: 'awaiting-plan', ticket: next.ticket.ref })
+                await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+                return [
+                  `ticket ${ref} 已跳过；下一张 ${next.ticket.ref} 需要人工确认，已暂停。`,
+                  '检查 plan 后，用 bmad_loop_start({ approvePlan: true }) 继续。',
+                  runSummary(run),
+                ].join('\n')
+              }
               writeRun(task.path, run, { event: 'ticket-start', ticket: next.ticket.ref })
               await patchTask(task.id, { status: 'running', sessionId: exec.agent?.id ?? task.sessionId ?? null })
               return [
@@ -630,6 +665,8 @@ export function apply(ctx, rawConfig) {
       }
       run.completed.push({ ref, title: run.current.title, at: new Date().toISOString(), summary: args.summary ?? null })
       delete run.failed
+      run.deferred = []
+      delete run.envPauses
       run.current = undefined
       writeRun(task.path, run, { event: 'ticket-done', ticket: ref, summary: args.summary ?? null, review: reviewEvidence })
 

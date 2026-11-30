@@ -140,7 +140,9 @@ test('a ticket read separates "nothing to do" from "could not read"', () => {
   assert.equal(pickOutcome({ ok: false, error: 'boom' }).kind, 'failed')
   assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [] }).kind, 'empty')
   assert.equal(pickOutcome({ ok: true, ready: [{ ref: '1.1' }], inProgress: [] }).kind, 'ticket')
-  assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [{ ref: '1.2' }] }).kind, 'ticket')
+  assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [{ ref: '1.2' }] }).kind, 'conflict')
+  assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [{ ref: '1.2' }] }, '1.2').kind, 'ticket')
+  assert.equal(pickOutcome({ ok: true, ready: [{ ref: '1.1' }], inProgress: [{ ref: '1.2' }] }).kind, 'ticket')
   assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [], blocked: [{ ref: '1.3' }] }).kind, 'blocked')
 })
 
@@ -167,6 +169,18 @@ test('a worktree whose only change is the review artifact is not work', () => {
   assert.equal(reviewOnlyChange(''), false)
 })
 
+test('a corrupt or null run file is backed up and ignored', async () => {
+  const dir = await project()
+  await mkdir(stateDir(dir), { recursive: true })
+  await writeFile(join(stateDir(dir), 'run.json'), 'null', 'utf8')
+  assert.equal(readRun(dir), undefined)
+  await writeFile(join(stateDir(dir), 'run.json'), '{not json', 'utf8')
+  assert.equal(readRun(dir), undefined)
+  const { readdir } = await import('node:fs/promises')
+  const backups = (await readdir(stateDir(dir))).filter((name) => name.includes('.corrupt-'))
+  assert.ok(backups.length >= 1, 'no corrupt backup written')
+})
+
 test('the project lock is exclusive and released', async () => {
   const dir = await project()
   const release = acquireProject(dir)
@@ -182,7 +196,7 @@ test('a foreign lock file blocks, a stale one is taken over', async () => {
   const dir = await project()
   const lockFile = join(stateDir(dir), 'lock')
   await mkdir(stateDir(dir), { recursive: true })
-  await writeFile(lockFile, JSON.stringify({ pid: 999999, at: Date.now() }), 'utf8')
+  await writeFile(lockFile, JSON.stringify({ pid: process.pid, at: Date.now() }), 'utf8')
   assert.equal(acquireProject(dir), undefined)
   await writeFile(lockFile, JSON.stringify({ pid: 999999, at: Date.now() - 7 * 60 * 60 * 1000 }), 'utf8')
   const release = acquireProject(dir)
@@ -265,3 +279,4 @@ test('the ticket prompt names the ticket and forbids marking it done', () => {
   assert.match(prompt, /bmad_loop_checkpoint/)
   assert.doesNotMatch(prompt, /tickets\.py mark/)
 })
+

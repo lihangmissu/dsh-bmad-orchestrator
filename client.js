@@ -500,7 +500,8 @@ window.__ModuleLoader__.load({
         }, [
           h('div', { key: 'h', style: { display: 'flex', alignItems: 'center', gap: 8 } }, [
             h('h2', { key: 't', style: { margin: 0, fontSize: 16, fontWeight: 600, flex: 1 } }, 'BMAD 项目'),
-            h('span', { key: 'n', style: { fontSize: 11, color: T.desc } }, `${projects.length}`),
+            h('span', { key: 'n', style: { fontSize: 11, color: T.desc } },
+              overview.data?.total > projects.length ? `${projects.length} / ${overview.data.total}` : `${projects.length}`),
           ]),
           overview.error ? h('div', { key: 'e', style: { fontSize: 11, color: T.danger } }, `读取失败：${overview.error}`) : null,
           overview.loading && projects.length === 0 ? h('div', { key: 'l', style: { fontSize: 11, color: T.desc } }, '加载中…') : null,

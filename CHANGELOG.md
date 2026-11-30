@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.2 — correctness fixes from the full review
+
+- **Lock ownership**: a random token identifies the holder; release only unlinks its own lock; a dead owner pid or a lock older than 6 h is taken over by renaming it aside first, so two contenders cannot both win.
+- **Run state is validated**: `run.json` that parses to `null`/a primitive, or does not parse, is backed up (`*.corrupt-*`) and ignored; temp writes use `run.json.<pid>.<uuid>.tmp`.
+- **Deferral/human gate**: `defer` and `resume-empty` now park `hitl`/`plan_checkpoint` tickets as `awaiting-operator` instead of dispatching them.
+- **Environment faults are capped**: `maxEnvPauses` (default 3) stops a run whose verify command fails for environmental reasons forever.
+- **No ticket stealing**: `pickOutcome` prefers `ready_to_start`; an `inProgress`/`review` ticket not owned by the current run is reported as a conflict.
+- **Deferred list resets after a success**, so a healthy long run cannot hit `maxDeferred` from sporadic failures.
+- **Scaffold reserves its directory atomically**; the panel reports `shown / total` when more than 40 projects exist; the detail cache is pruned.
+- Tests: 111 pass; integration and e2e pass.
+# Changelog
+
 ## 0.13.1 — full review fixes
 
 - **Review artifacts are not work**: a worktree whose only change is `docs/reviews/**` no longer passes the evidence check.
@@ -221,6 +233,7 @@ Fixes from the BMAD review of 2026-11-29:
 
 - `bmad_task_init` project scaffolding (`_bmad`, git, TASK/AGENTS/README).
 - Task registry in `~/.dsh/orchestrator/tasks.json`.
+
 
 
 

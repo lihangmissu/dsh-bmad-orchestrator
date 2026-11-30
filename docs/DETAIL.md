@@ -79,6 +79,7 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 | `maxTickets` | `5` | Tickets per run when the caller does not pass `maxTickets`. |
 | `maxAttempts` | `2` | Failed checkpoints for one ticket before it is paused or deferred. |
 | `deferOnExhausted` | `true` | Mark the exhausted ticket blocked and continue with the next one. |
+| `maxEnvPauses` | `3` | Consecutive environment faults before the run pauses. |
 | `maxDeferred` | `5` | Consecutive deferrals before the run pauses (systemic failure). |
 | `review` | `off` | `required` demands `docs/reviews/<ref>-review.md` with `verdict:`; validated by the checkpoint. |
 | `worker` | `subagent` | `subagent` runs each ticket in a fresh child session; `self` builds in the orchestrator session. |
@@ -93,3 +94,4 @@ Progress comes from `tickets.py status` — the same source BMAD's own tooling u
 - With `worker = "self"` the orchestrator's context grows with every build; the default `subagent` mode is what keeps long runs cheap.
 - If the agent needs a human decision mid-ticket, it must surface it (the Feishu plugin turns `ask_user_question` into a card) before calling `bmad_loop_checkpoint`.
 - A project needs an active initiative before the first `bmad_loop_start`; the tool says so instead of guessing.
+
