@@ -5,7 +5,7 @@
  * (`_bmad/` installed), then drive it with the BMAD skills or with bmad-loop.
  */
 import { randomUUID } from 'node:crypto'
-import { dirname, join, isAbsolute, normalize } from 'node:path'
+import { dirname, join, isAbsolute, normalize, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -663,7 +663,7 @@ export function apply(ctx, rawConfig) {
       }
 
       // The orchestrator owns the commit, like bmad-loop: one commit per ticket.
-      const committed = await commitTicket(task.path, ref, run.current.title, { plan: planPath })
+      const committed = await commitTicket(task.path, ref, run.current.title, { plan: planPath ? relative(task.path, planPath) : undefined })
       if (!committed.ok) {
         run.status = 'paused'
         run.failed = committed.error
@@ -953,6 +953,7 @@ export function apply(ctx, rawConfig) {
     },
   }))
 }
+
 
 
 
