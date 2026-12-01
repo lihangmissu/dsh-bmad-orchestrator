@@ -13,7 +13,7 @@ DeepSeek Harness（DSH）插件：每个任务一个独立的 git 项目，项�
 ## 安装前准备
 
 - DSH 桌面版或网页版，版本 `>=0.2.2-rc.5 <0.3.0`。
-- Node.js 20 及以上；`uv`（提供 Python）和 `git`。
+- Node.js 20.3 及以上；`uv`（提供 Python）和 `git`。
 - 插件会在 `projectsRoot` 下建项目并在项目里提交，运行状态存在 `<DSH_HOME>/orchestrator/`，
   并在本机开一个只读的看板接口。
 
@@ -40,7 +40,7 @@ agent 会建项目，请 Sofia 规划出 epic 和 ticket。之后有两种做法
 
 | 用法 | 谁在推 | 怎么走 |
 |---|---|---|
-| `bmad`（默认） | 你 | 你在对话里带着 agent，用 `bmad-build` 一张张做，或用 `bmad-build-auto` 不提问直接做 |
+| `bmad`（默认） | 你 | 你在对话里带着 agent，用 `bmad-build` 一张张做。`bmad-build-auto` 不提问直接做，BMAD 把它定位成给编排器用的无人值守 worker，有人在场时建议用 `bmad-build` |
 | `loop` | 插件 | 说「跑起来」：插件挑下一张 ticket → 新的 subagent 用 `bmad-build-auto` 做完 → 验收、合成一个提交、标完成 → 下一张 |
 
 loop 开跑前，项目要有一个当前 initiative 和 ticket 树；缺了工具会直接告诉你，不会去猜。
@@ -75,8 +75,9 @@ agent 会用 `bmad_task_list` 找到这个项目，不会再建一个：
 - **审批卡。** ticket 上标了 `plan_checkpoint` 的，开工前给你看方案（细化过的看 story 文件，
   没细化的先只写 plan）；标了 `done_checkpoint` 的，做完给你确认。DSH 里是原生审批卡，
   飞书里是飞书卡片（通过飞书插件），点批准就继续跑。卡片大约 14 分钟没人回就收起，改成文字提示，
-  你说「继续跑」会再弹。
-- **HITL ticket。** 标了 `hitl` 的 ticket 要人来做，loop 停下等你。
+  你说「继续跑」会再弹。排在最前面的 ticket 在等你批准时，loop 就停在这里，不会绕过它先做后面的。
+- **HITL ticket。** 标了 `hitl` 的 ticket 要人来做，loop 不派发：后面还有能做的就跳过它并告诉你，
+  只剩它时停下等你。
 - **epic 收尾。** 一个 epic 的 ticket 全做完后，先跑回顾（`bmad-retrospective`）并提交，
   再等你通过 Sofia 关闭这个 epic：她对照 epic 的完成标准把结论讲给你，你确认后她把 epic
   标成完成并提交，loop 接着做下一个 epic。插件自己不关 epic，也不替你确认。

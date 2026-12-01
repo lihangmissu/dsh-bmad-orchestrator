@@ -30,14 +30,15 @@ run 里会停下来等人、或会拒绝落地的地方，全部来自 BMAD 或 
 
 | 节点 | 出处 | 插件做什么 |
 |---|---|---|
-| `hitl` ticket 不派发 | BMAD `bmad-agent-po` unattended：跳过 hitl ticket | 停下，等人做完或跳过 |
+| 挑哪一张 | BMAD `bmad-agent-dev` 无人值守指南：取 `ready_to_start` 的第一张 | 第一张决定：只有 `hitl` 会被跳过；`plan_checkpoint` 在它排到的位置停下，不绕过去先做后面的 |
+| `hitl` ticket 不派发 | BMAD `bmad-agent-dev` 无人值守指南：跳过 hitl ticket 并说明（bmad-loop 是直接停下） | 后面还有能做的：跳过，在回复和 journal 里写明；只剩它：停下，等人做完或跳过 |
 | `plan_checkpoint` | BMAD Orchestrator Contract | 细化过的：开工前请人批准 story 文件；没细化的：先派「Halt after planning.」，停在 `ready-for-dev` 请人批准 plan |
-| `done_checkpoint` | BMAD Orchestrator Contract；本轮最后一张不停来自 bmad-loop | 落地后请人检查，再继续 |
+| `done_checkpoint` | BMAD Orchestrator Contract；本轮最后一张、到达 `maxTickets` 时不停来自 bmad-loop | 落地后请人检查，再继续 |
 | plan `blocked` | BMAD Orchestrator Contract：blocked 是升级信号，不是崩溃 | 暂停，按 `blocked_reason` 给出处理办法，不重试 |
 | epic 边界 | bmad-loop ticket-tree 模式；`bmad-retrospective`（只写回顾，不改状态）；`bmad-agent-po` 的 board_closure（epic 由用户确认后才关闭） | 请求 `bmad-retrospective -H`，提交回顾，等用户通过 Sofia 关闭 epic；epic 文件变成 done/dropped 并提交后继续。插件不改 epic 文件、不弹自己的卡 |
 | 校验命令、重试预算、plateau defer、复审上限、一张 ticket 一个提交、遗留台账 | bmad-loop | 见上表 |
 | `lenses_ran` 为空就拒收 | BMAD build-auto：评审镜头必跑（跑不了就 HALT） | 1.0 真实运行里技能被提示词改成自审，这条用来拦住同样的情况 |
-| 跑完的交接报告 | BMAD `bmad-agent-po` unattended：交回每张 ticket 的状态、提交、遗留项、blocked 原因 | 逐张列出提交、评审深度、遗留项、`warnings`，以及没做完的 ticket 和等关闭的 epic |
+| 跑完的交接报告 | BMAD `bmad-agent-dev` 无人值守指南：交回每张 ticket 的状态、提交、遗留项、blocked 原因 | 逐张列出提交、评审深度、遗留项、`warnings`，以及没做完的 ticket 和等关闭的 epic |
 
 审批卡只是把上面需要人回答「是/否」的节点（plan、done）放到 DSH 原生卡片上，不增加节点。
 
@@ -75,7 +76,7 @@ run 里会停下来等人、或会拒绝落地的地方，全部来自 BMAD 或 
 | Plateau-defer（用尽预算的 ticket 搁置、继续下一张） | 已实现（0.11.0）：标记 blocked、记录 deferred、重置尝试、继续下一张；`maxDeferred` 防系统性失败 | 完成 |
 | Attempt preservation（失败尝试存 ref） | 已实现（1.0.2）：ticket 被 defer 前，worker 的提交存到 `attempt-preserve/<ref>-<stamp>`，未提交改动存到 `refs/attempt-preserve-dirty/<ref>-<stamp>`，再回滚到开工基线；开工时已脏的树不回滚，改为暂停 | 完成 |
 | Follow-up review（`followup_review_recommended` → 新会话再跑一次 build-auto，`max_review_cycles` 封顶） | 已实现（1.1.0）：同一个 `ticket <ref>` 派给**新的** subagent，技能看到 built plan 会直接进入复审；`maxReviewCycles`（默认 2）封顶，到顶带警告落地 | 完成 |
-| Human-only actions（awaiting-operator + confirm） | `hitl` ticket 不派发；细化过的 `plan_checkpoint` ticket 等人批准 story 文件（`approvePlan`）；**没细化的先派「Halt after planning.」只写 plan，停在 ready-for-dev 再等 `approvePlan`**；`done_checkpoint` ticket 落地后等 `approveDone`（本轮最后一张不停） | 完成（1.1.0 补齐规划腿和 done_checkpoint） |
+| Human-only actions（awaiting-operator + confirm） | `hitl` ticket 不派发（后面还有能做的就跳过并说明，只剩它时停下）；细化过的 `plan_checkpoint` ticket 等人批准 story 文件（`approvePlan`）；**没细化的先派「Halt after planning.」只写 plan，停在 ready-for-dev 再等 `approvePlan`**；`done_checkpoint` ticket 落地后等 `approveDone`（本轮最后一张、到达 `maxTickets` 时不停） | 完成（1.1.0 补齐规划腿和 done_checkpoint） |
 | Deferred-work ledger | 已实现（1.1.0）：落地时把 plan 的 `deferred:` 按 bmad-build 的条目格式追加到 `<initiative>/deferred-work.md`，随本 ticket 提交，重复不追加。`sweep`（批量分诊）仍不做 | 台账完成；sweep 不做 |
 | Token 预算（按成本加权） | DSH 插件侧未暴露每次请求的用量 | 观察 |
 | Worktree 隔离 | 我们的模型是"一任务一仓库"，隔离已经在项目级；顺序执行也没有并行合并需求。worktree 会带来分支生命周期、合并冲突、清理和 subagent cwd 绑定，收益低于成本 | 只有在"同一仓库并行跑多张 ticket"或"循环运行时用户还要在主检出上干活"时才重新评估 |

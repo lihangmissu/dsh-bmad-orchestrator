@@ -4,9 +4,11 @@
 
 ## 为什么 loop 跑在 DSH 里
 
-`bmad-loop` 把每个 story 交给外部的编码 CLI（Claude Code、Codex、Gemini……）。DSH 自己就是 agent 时，这个执行者选错了。插件保留 bmad-loop **确定性的控制循环**（挑 ticket → 构建 → 验证 → 标完成 → 下一张），只是构建这一步由当前的 DSH agent 用 BMAD 的构建技能来做。不需要第二个 CLI，不需要终端复用器，不用再配一套凭据。
+官方的 `bmad-loop` 做两件事。它自己决定下一张 ticket、怎么验收、什么时候标完成；写代码那一步则另外启动一个编码 CLI（Claude Code、Codex、Gemini），放在终端复用器里跑。
 
-所有判断仍然由编排器来做：下一张是哪张、工作区是不是真的变了、验证命令过没过、什么时候把 ticket 标成 `done`。模型只做创造性的工作。
+这个插件只借用前一半。写代码由 DSH 自己做：loop 派一个 subagent，用 BMAD 的构建技能完成这一张 ticket。DSH 本来就是 agent，不必再在旁边启动第二个 CLI，也不用终端复用器和另一套登录。
+
+下一张是哪张、工作区是不是真的变了、验证命令过没过、什么时候把 ticket 标成 `done`，这些仍由插件代码判断。模型只负责写代码和方案。
 
 ## 工具
 
@@ -27,6 +29,10 @@
 ```
 bmad_loop_start
   → tickets.py next        （ready_to_start / in_progress，遵守阻塞关系）
+  → 取 ready_to_start 的第一张（BMAD 无人值守指南）：
+      hitl                      → 跳过并说明，取下一张；只剩 hitl 时 run 等人
+      细化过的 plan_checkpoint  → run 停在这张，等 approvePlan，不先做后面的
+      没细化的 plan_checkpoint  → 先派规划腿（Halt after planning.）
   → git rev-parse HEAD     （基线）
   → 返回：worker 提示词 + 运行它的 subagent 调用
   → 暂停过的 run 原地恢复（已完成和尝试次数都保留）
@@ -54,9 +60,10 @@ bmad_loop_checkpoint
   → epic 做完（epicGate）且是 done_checkpoint？ 是 → 等 approveDone；下一次
                                                      bmad_loop_start 进入 epic 收尾
   → epic 做完（epicGate）？                     是 → epic 收尾（见下）
-  → done_checkpoint 且后面还有 ticket？         是 → 等 approveDone（run 的最后一张
-                                                     不停，和 bmad-loop 一样）
-  → 有下一张？                                   是 → 返回它的 worker 提示词
+  → 到了 maxTickets？                           是 → 还有 ticket 就暂停，没有就收尾
+  → done_checkpoint 且后面还有 ticket？         是 → 等 approveDone（run 的最后一张、
+                                                     到达 maxTickets 时不停，和 bmad-loop 一样）
+  → 有下一张？                                   是 → 按上面「取第一张」的规则挑，返回它的 worker 提示词
                                                  读取失败 → 暂停（不算做完）
                                                  队列空了 → run 完成 + 交接报告
 ```

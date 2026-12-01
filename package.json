@@ -1,6 +1,6 @@
 {
   "name": "dsh-bmad-orchestrator",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "description": "One local project per task, driven by bundled BMAD v7 with no external coding CLI and no separate skill install, plus a sidebar panel for every project.",
   "author": "李行 <lihangmissu@foxmail.com>",

@@ -1,5 +1,15 @@
 # 更新日志
 
+## 1.1.1 — 开工顺序按 BMAD 的无人值守指南
+
+拿 README 和 `docs/` 逐条对照 BMAD v7 自带的无人值守指南（`bmad-agent-dev`）和 bmad-loop 的 ticket 树指南，找到一处行为不一致和几处文档错误。
+
+- **第一张可开工的 ticket 决定下一步。** BMAD 的规定是取 `ready_to_start` 的第一张，是 `hitl` 就跳过并说明，是 `plan_checkpoint` 就等人批准。此前 loop 会绕过排在最前面、细化过的 `plan_checkpoint` ticket，先做后面不需要批准的（0.x 时为了避免队头阻塞加的）。现在 run 停在这张 ticket 上等 `approvePlan`，不先做后面的。
+- **跳过 `hitl` ticket 时会说。** 后面还有能做的 ticket 时仍然跳过它，但回复里写明跳过了哪张、它在等人处理，journal 事件带 `skippedHitl`；此前是不声不响地跳过。只剩 `hitl` ticket 时 run 照旧停下等人。
+- **行为变化：** ticket 树里排在前面的 ticket 标了 `plan_checkpoint` 且已细化时，loop 现在会先停下来等你批准，批准后再继续；想让后面的 ticket 先做，就调整 ticket 的顺序。
+- **文档更正：** `docs/PARITY.md` 两处出处写成了 `bmad-agent-po`，实际是 `bmad-agent-dev` 的无人值守指南，并补上「挑哪一张」一行；`docs/DETAIL.md` 的流程图补上取第一张的规则和「到达 `maxTickets` 时 `done_checkpoint` 不停」，开头那段不再说「执行者选错了」；`docs/VERIFICATION.md` 的测试数量前后不一致（252 和 236），并补记 2026-12-01 第二轮真实运行里已经看到的内容；README 写明 `bmad-build-auto` 是给编排器用的、有人在场时建议 `bmad-build`，Node 版本写成 20.3；`docs/USAGE.md` 里的「票」统一成 ticket。
+- 253 个单元测试，`scripts/e2e-recovery.mjs` 26 个场景（新增两个：`plan_checkpoint` 排在最前面、`hitl` 排在最前面），旧的挑选规则下新场景失败。
+
 ## 1.1.0 — 让 BMAD 按自己的规则跑
 
 1.0 的真实 run 提交了两张 ticket，都没有经过 BMAD 的独立评审（`lenses_ran: []`）：宿主的 subagent 深度是 1；worker prompt 让 worker 自己评审、无论结果如何都写 `status: built`、并且不要提交。这几条每一条都推翻了 `bmad-build-auto` 的一条规则。

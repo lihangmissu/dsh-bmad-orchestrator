@@ -7,7 +7,7 @@
 | 命令 | 覆盖范围 | 结果 |
 |---|---|---|
 | `npm run test:all` | 发布 gate：先跑 `npm run check`（检查每个模块），再跑下面三行和两套 e2e 测试（[端到端 loop](#end-to-end-loop-110)） | **passed (2026-12-01)** |
-| `node --test` | 252 个 unit/contract/tool 测试（1.1.0）。1.1.0 新增：通过真实 PyYAML 解析的 plan 字段、frontmatter 解析、lens/评审决策与 `review` 设置、initiative 固定、deferred 台账、WIP squash、升级建议、未解决的结果、规划段 prompt、审批卡片（`test/gate.test.js`，以及 `test/tools.test.js` 中的卡片处理）、待我处理（`test/inbox.test.js`，带 subagent 的服务端收件箱）、交回报告（`test/handback.test.js`）、测试脚本篡改（`test/verify.test.js`）、`bmad-build-auto` 覆盖（`test/scaffold.test.js`）、TASK.md 结果 处理（`test/taskfile.test.js`），通过工具触发的深度拒绝、跨会话接手与防重复推进（`test/lease.test.js` 的驱动者规则真值表，`test/tools.test.js` 的空闲/已不在/判断不了三种接手、锁内按盘上 run 判断、停止、不重复弹卡）、不改写已推送的提交与提交身份（`test/git.test.js`，带裸远端仓库），以及接入已有仓库的检查与复用（`test/scaffold.test.js`、`test/tools.test.js`）、子进程编码（`test/loop.test.js`：GBK 输出被拒、跨块的 UTF-8、中文路径和引号、用户环境不被改动、没有 stdin、超时后进程树（包括工具起的子进程）先退出再返回、输出上限、用户配置了别的 git 日志编码时仍是 UTF-8、找不到命令算环境故障；多行 verify 命令拆成多条在 `test/verify.test.js`）。`test/review.test.js` 已随插件自带的 review 文件一起删除。原有的 0.x 覆盖：任务注册表、skills 根目录解析、进度汇总器、run 持久化、worktree 证据、状态守卫、resume 固定、干净启动、环境故障、verify 引号处理、委派 prompt、TASK.md 同步、面板客户端契约、**看板聚合**、**内置 skill 的 frontmatter/目录/provider**、**历史会话匹配**，以及**通过桩化的 `dsh-tools` 驱动的工具处理器** | **236 passed / 0 failed** |
+| `node --test` | 253 个 unit/contract/tool 测试（1.1.1）。1.1.0 新增：通过真实 PyYAML 解析的 plan 字段、frontmatter 解析、lens/评审决策与 `review` 设置、initiative 固定、deferred 台账、WIP squash、升级建议、未解决的结果、规划段 prompt、审批卡片（`test/gate.test.js`，以及 `test/tools.test.js` 中的卡片处理）、待我处理（`test/inbox.test.js`，带 subagent 的服务端收件箱）、交回报告（`test/handback.test.js`）、测试脚本篡改（`test/verify.test.js`）、`bmad-build-auto` 覆盖（`test/scaffold.test.js`）、TASK.md 结果 处理（`test/taskfile.test.js`），通过工具触发的深度拒绝、跨会话接手与防重复推进（`test/lease.test.js` 的驱动者规则真值表，`test/tools.test.js` 的空闲/已不在/判断不了三种接手、锁内按盘上 run 判断、停止、不重复弹卡）、不改写已推送的提交与提交身份（`test/git.test.js`，带裸远端仓库），以及接入已有仓库的检查与复用（`test/scaffold.test.js`、`test/tools.test.js`）、子进程编码（`test/loop.test.js`：GBK 输出被拒、跨块的 UTF-8、中文路径和引号、用户环境不被改动、没有 stdin、超时后进程树（包括工具起的子进程）先退出再返回、输出上限、用户配置了别的 git 日志编码时仍是 UTF-8、找不到命令算环境故障；多行 verify 命令拆成多条在 `test/verify.test.js`）。`test/review.test.js` 已随插件自带的 review 文件一起删除。原有的 0.x 覆盖：任务注册表、skills 根目录解析、进度汇总器、run 持久化、worktree 证据、状态守卫、resume 固定、干净启动、环境故障、verify 引号处理、委派 prompt、TASK.md 同步、面板客户端契约、**看板聚合**、**内置 skill 的 frontmatter/目录/provider**、**历史会话匹配**，以及**通过桩化的 `dsh-tools` 驱动的工具处理器** | **253 passed / 0 failed** |
 | `node scripts/integration.mjs` | 针对一个**真实的** BMAD v7 项目跑完整的确定性核心：`bmad setup` → 初始提交 → ticket 树 → `tickets.py next` → “没有工作则失败 / 未跟踪的工作则通过”证据检查 → 提交 → `tickets.py mark done` → **拒绝未知 ref** → 进度汇总 → run/journal → **面板概览 + 项目详情路由** | **all checks passed** |
 
 集成测试会打印每一步；预期的结尾输出如下：
@@ -52,16 +52,27 @@ done 审批卡片，卡片被批准后继续了 run，提交了 epic 回顾，�
 `tickets.py` 和插件是真实的，但 worker、回顾和 Sofia 的收尾由脚本直接写入对应文件
 来模拟；下表列出的就是因此仍未覆盖的部分。
 
+## 真实 DSH 窗口，第二轮（2026-12-01）
+
+项目 `bookmark-cli`：一个 epic、6 张 ticket，loop 模式，subagent 深度 2，真实模型运行 `bmad-build-auto`。看到的是：
+
+- 4 张 ticket 落地，每张由自动识别的 `python -m unittest discover -s tests -t .` 验证通过，提交作者是仓库身份加 `(BMAD)`。
+- plan 记录了 4 个评审镜头；其中两张 ticket 的 plan 写了 `followup_review_recommended: true`，各派了一轮新的复审后落地。
+- plan 的 `deferred:` 写进了 `deferred-work.md`，中文没有乱码。
+- 换会话：原会话的 subagent 还在写文件时，新会话被拒绝（带 `takeover: true` 也拒绝）；原会话停下后新会话接手，
+  做到一半的 ticket 第一次验收没有扣尝试次数，残留改动存成了 WIP 提交。
+
+这一轮没有覆盖：`plan_checkpoint` / `hitl` ticket（1.1.1 改的挑选顺序只有 e2e 覆盖）、epic 收尾、第二个 epic。
+
 ## 尚未验证
 
 | 项目 | 原因 | 如何补上 |
 |---|---|---|
-| 真实模型在完整的 1.1.0 loop 中运行 `bmad-build-auto` | e2e 脚本自己写 plan、提交和回顾；只有 skill 本身能证明它遵守 `Halt after planning.`、把 built 的 plan 转去做后续评审，并按台账期望的格式写 `deferred:` | 在 DSH 窗口中把 subagent 深度设为 2，端到端跑一个包含两个 epic 的项目 |
+| 真实模型跑完一个包含两个 epic 的项目 | 真实运行（见上面两节）都只有一个 epic；后续评审和 `deferred:` 台账已在真实运行里见过，跨 epic 的 `after` 放行还没有 | 在 DSH 窗口中端到端跑一个包含两个 epic 的项目 |
 | 通过 Sofia 关闭 epic 边界 | 收尾是通过编辑 epic 文件模拟的 | 在 epic 边界处让 `bmad-agent-po` 关闭该 epic，检查 run 是否继续 |
-| 细化后的 `plan_checkpoint` story 卡片 | 窗口中只见过规划段的 plan 卡片 | 给一张细化后的 ticket 设置 `plan_checkpoint = true`，然后启动 loop |
+| 细化后的 `plan_checkpoint` story 卡片，以及 1.1.1 的挑选顺序 | 窗口中只见过规划段的 plan 卡片；「排在最前面的 `plan_checkpoint` 让 run 停下、`hitl` 被跳过并写明」只有 e2e 覆盖 | 给排在最前面的一张细化后的 ticket 设置 `plan_checkpoint = true`（或 `hitl = true`），后面留一张普通 ticket，然后启动 loop |
 | 在窗口中过期的卡片 | 只用模拟计时器覆盖过 | 让一张卡片 15 分钟无人回答 |
 | 面板的 打开会话 / subagent 按钮 | 需要宿主的导航服务 | 在面板中打开一个正在运行的项目，点击这些按钮 |
-| 换个会话接着做 | 「另一个会话还在跑」靠宿主的会话状态（DSH 的 `AgentStatus` 只有 `idle` / `running`，不在注册表里算已不在）和 `subagents.listDescendants`，只用桩测过 | 跑 loop 时新开一个会话说「继续跑 X」，应被劝回原会话；等原会话这一轮结束（或关掉它）再试，应接手，且第一次验收不扣尝试次数 |
 | 接入已有仓库 | 真实 `bmad setup` 已在 e2e 里装进临时仓库；模型能否从一句话走到 `bmad_task_adopt`、再到 `bmad-project-context` 和 Sofia 还没看过 | 在 DSH 里说「把 D:\code\某个仓库 接进 BMAD」，跟着走一遍 |
 | **真实宿主中的**侧边栏面板 | 客户端契约已由一个桩模块测试覆盖（注册 id、标签、首次渲染），但样式和交互需要浏览器；正在运行的 DSH 进程仍持有上一代模块 | 重启 DSH，在侧边栏打开 **BMAD** |
 | 飞书收发、卡片、审批 | 没有飞书应用凭据 | 在侧边栏配置应用，然后私信机器人 |
@@ -234,7 +245,7 @@ ticket，并用真实的 `tickets.py` 驱动真实的处理器：
   迟到的卡片让下一个 gate 以文本形式出现、`review: required` 被读作
   `always`、`review: off` 时 plan 不经 lens 就落地、规划段越过 halt
   继续构建、在 epic 边界之前检查 `done_checkpoint`、回顾被拒绝的
-  epic 边界、被放弃的 epic，以及 `bmad-build-auto` 覆盖被回填并单独提交，一个停下的会话被另一个会话接手（半成品验收不计入尝试，原会话回来也不能再驱动），单个 epic 就是容器的项目（开工时自动提交规划产物、没有测试命令时写明未跑测试、在 ticket 上限处仍然先做 epic 收尾），最后把一个已有仓库原地接入（只提交 `_bmad/`，用户的改动、忽略规则和 `TASK.md` 不动，不重复登记）—— 共 24 个场景。
+  epic 边界、被放弃的 epic，以及 `bmad-build-auto` 覆盖被回填并单独提交，一个停下的会话被另一个会话接手（半成品验收不计入尝试，原会话回来也不能再驱动），单个 epic 就是容器的项目（开工时自动提交规划产物、没有测试命令时写明未跑测试、在 ticket 上限处仍然先做 epic 收尾），把一个已有仓库原地接入（只提交 `_bmad/`，用户的改动、忽略规则和 `TASK.md` 不动，不重复登记），以及 1.1.1 加的两个：排在最前面的细化过的 `plan_checkpoint` ticket 让 run 停下而不是被绕过，排在最前面的 `hitl` ticket 被跳过并写明、只剩它时 run 等人 —— 共 26 个场景。
   结果：**E2E RECOVERY PASSED**。
 
 `npm run test:all` 会运行语法检查、单元测试、集成测试和两套 e2e 测试。

@@ -41,6 +41,12 @@ const finishHint = (task) => [
 ].join('')
 // A refined plan_checkpoint ticket is approved on its story file before dispatch.
 const storyWait = (ref) => `下一张 ticket ${ref} 设了 plan_checkpoint，开工前要用户批准它的 story 文件，run 已暂停。用户批准后用 bmad_loop_start({ approvePlan: true }) 继续。`
+// BMAD's unattended guide: a hitl row is skipped and said, never passed over silently.
+const skippedRefs = (picked) => (Array.isArray(picked?.skipped) ? picked.skipped.map((ticket) => ticket.ref) : [])
+const skippedNote = (picked) => (skippedRefs(picked).length > 0
+  ? [`已跳过 HITL ticket ${skippedRefs(picked).join('、')}：它要人来做，loop 不派发，先做后面的。请告诉用户这张还在等人处理。`]
+  : [])
+const skippedEvent = (picked) => (skippedRefs(picked).length > 0 ? { skippedHitl: skippedRefs(picked) } : {})
 
 /** Guardrail, not a mandate: BMAD is opt-in equipment, and most messages do not need it. */
 const INTAKE_POLICY = [
@@ -493,7 +499,7 @@ export function apply(ctx, rawConfig) {
       const refs = outcome.tickets.map((ticket) => ticket.ref).join('、')
       return { failed: true, error: `另有 ticket 处于 in-progress/review：${refs}。先确认归属（bmad_loop_state），不要直接接管。` }
     }
-    if (outcome.kind === 'ticket') return { ticket: outcome.ticket }
+    if (outcome.kind === 'ticket') return { ticket: outcome.ticket, ...(outcome.skipped !== undefined ? { skipped: outcome.skipped } : {}) }
     if (outcome.kind === 'failed') return { failed: true, error: `无法读取 ticket 树：${outcome.error}` }
     if (outcome.kind === 'blocked') {
       const refs = outcome.tickets.map((ticket) => ticket.ref).join('、')
@@ -877,20 +883,21 @@ export function apply(ctx, rawConfig) {
           run.current = ticketState(task, git, picked.ticket)
           run.status = 'awaiting-operator'
           run.awaitingKind = kind
-          writeRun(task.path, run, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
+          writeRun(task.path, run, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref, ...skippedEvent(picked) })
           await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
           return afterEpic(kind === 'hitl'
             ? `下一张 ticket ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`
-            : storyWait(picked.ticket.ref))
+            : [...skippedNote(picked), storyWait(picked.ticket.ref)].join('\n'))
         }
         run.status = 'running'
         delete run.failed
         delete run.finishedAt
         run.current = ticketState(task, git, picked.ticket)
-        writeRun(task.path, run, { event: 'resume-empty', ticket: picked.ticket.ref })
+        writeRun(task.path, run, { event: 'resume-empty', ticket: picked.ticket.ref, ...skippedEvent(picked) })
         await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
         return afterEpic([
           `继续 run ${run.id} 的 ticket ${picked.ticket.ref}。`,
+          ...skippedNote(picked),
           '',
           delegate(task, run, picked.ticket),
           '',
@@ -947,11 +954,11 @@ export function apply(ctx, rawConfig) {
           initiative: activeInitiative(task.path),
           owner: exec.agent?.id,
         }
-        writeRun(task.path, waiting, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
+        writeRun(task.path, waiting, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref, ...skippedEvent(picked) })
         await patchTask(task.id, { status: 'awaiting', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null })
         return kind === 'hitl'
           ? [`ticket ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`, '人工完成或跳过这张 ticket 后，bmad_loop_start 继续。'].join('\n')
-          : storyWait(picked.ticket.ref)
+          : [...skippedNote(picked), storyWait(picked.ticket.ref)].join('\n')
       }
       const run = {
         id: `run-${Date.now().toString(36)}`,
@@ -964,9 +971,10 @@ export function apply(ctx, rawConfig) {
         initiative: activeInitiative(task.path),
         owner: exec.agent?.id,
       }
-      writeRun(task.path, run, { event: 'start', ticket: picked.ticket.ref })
+      writeRun(task.path, run, { event: 'start', ticket: picked.ticket.ref, ...skippedEvent(picked) })
       await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: at } })
       return [
+        ...skippedNote(picked),
         delegate(task, run, picked.ticket),
         '',
         '---',
@@ -1216,22 +1224,24 @@ export function apply(ctx, rawConfig) {
               if (nextKind !== null) {
                 run.status = 'awaiting-operator'
                 run.awaitingKind = nextKind
-                writeRun(task.path, run, { event: nextKind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: next.ticket.ref })
+                writeRun(task.path, run, { event: nextKind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: next.ticket.ref, ...skippedEvent(next) })
                 await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
                 return [
                   `ticket ${ref} 已跳过；下一张 ${next.ticket.ref} 需要人工处理。`,
+                  ...skippedNote(next),
                   nextKind === 'hitl'
                     ? '它是 HITL，必须由人完成，loop 不会派发。'
                     : '它设了 plan_checkpoint，开工前要用户批准它的 story 文件；批准后用 bmad_loop_start({ approvePlan: true }) 继续。',
                   runSummary(run),
                 ].join('\n')
               }
-              writeRun(task.path, run, { event: 'ticket-start', ticket: next.ticket.ref })
+              writeRun(task.path, run, { event: 'ticket-start', ticket: next.ticket.ref, ...skippedEvent(next) })
               await patchTask(task.id, { status: 'running', sessionId: exec.agent?.id ?? task.sessionId ?? null })
               return [
                 `ticket ${ref} 连续失败 ${attempts} 次，已标记 blocked 并跳过（deferred）。`,
                 ...problems.map((item) => `- ${item}`),
                 ...(rollback.rolledBack ? [`失败尝试已保存到 ${rollback.preserved.join('、')}，工作树已回滚到开工时的状态。`] : []),
+                ...skippedNote(next),
                 '',
                 delegate(task, run, next.ticket),
                 '',
@@ -1485,19 +1495,21 @@ export function apply(ctx, rawConfig) {
       if (nextKind !== null) {
         run.status = 'awaiting-operator'
         run.awaitingKind = nextKind
-        writeRun(task.path, run, { event: nextKind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref })
+        writeRun(task.path, run, { event: nextKind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref, ...skippedEvent(picked) })
         await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
         return [
           ...landedLines,
+          ...skippedNote(picked),
           nextKind === 'hitl'
             ? `下一张 ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`
             : storyWait(picked.ticket.ref),
           runSummary(run),
         ].join('\n')
       }
-      writeRun(task.path, run, { event: 'ticket-start', ticket: picked.ticket.ref })
+      writeRun(task.path, run, { event: 'ticket-start', ticket: picked.ticket.ref, ...skippedEvent(picked) })
       return [
         ...landedLines,
+        ...skippedNote(picked),
         '',
         delegate(task, run, picked.ticket),
         '',

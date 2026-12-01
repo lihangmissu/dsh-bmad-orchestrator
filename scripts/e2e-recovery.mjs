@@ -13,6 +13,8 @@
  *  - follow-up reviews stop at maxReviewCycles and land with a warning;
  *  - switching active_initiative mid-run pauses instead of moving trees;
  *  - an unrefined plan_checkpoint ticket is planned first and waits for approval;
+ *  - the first ready ticket decides: a refined plan_checkpoint ticket holds the run, a hitl
+ *    ticket is skipped with a note and waited on once it is the only one left;
  *  - a done_checkpoint ticket waits for a person after it lands;
  *  - approving a done checkpoint on its card carries on to the next ticket's plan card,
  *    and approving that dispatches the build, all in one call;
@@ -286,6 +288,40 @@ async function plannedProject(title, config, { subagents, agents, oneEntry = [],
   const done = await call('bmad_loop_checkpoint', { taskId })
   assert(done.includes('已完成并通过校验'), `build leg after approval failed: ${done}`)
   console.log('· unrefined plan_checkpoint ticket planned first, waited for approval, then built')
+}
+
+{
+  // BMAD's unattended guide: the first ready row decides. A refined plan_checkpoint ticket holds the
+  // run where it stands, even though ticket 1.2 behind it needs no approval.
+  const { call, taskId, dir, git } = await plannedProject('Plan first in line', { autoVerify: false }, {
+    oneEntry: ['plan_checkpoint = true'],
+    oneLeaf: ['type: story', 'id: 1', 'title: One', 'refined: true'],
+  })
+  git('add', '-A'); git('commit', '-q', '-m', 'plan')
+  const held = await call('bmad_loop_start', { taskId })
+  assert(readRun(dir).awaitingKind === 'plan' && readRun(dir).current?.ref === '1.1' && !held.includes('subagent('),
+    `a refined plan_checkpoint ticket first in line did not hold the run: ${held}`)
+  const approved = await call('bmad_loop_start', { taskId, approvePlan: true })
+  assert(approved.includes('plan 已确认') && approved.includes('调用输入（invocation）是：ticket 1.1\n'), `the approved story did not dispatch 1.1: ${approved}`)
+  console.log('· a refined plan_checkpoint ticket first in line held the run instead of being passed over')
+}
+
+{
+  // The same guide skips a hitl row and says so; when only that row is left, the run waits for the person.
+  const { call, taskId, dir, git, setPlan } = await plannedProject('Hitl first in line', { autoVerify: false }, {
+    oneEntry: ['hitl = true'],
+  })
+  git('add', '-A'); git('commit', '-q', '-m', 'plan')
+  const started = await call('bmad_loop_start', { taskId })
+  assert(readRun(dir).current?.ref === '1.2' && started.includes('subagent(') && started.includes('已跳过 HITL ticket 1.1'),
+    `a hitl ticket first in line was not skipped with a note: ${started}`)
+  assert((await readJournal(dir)).some((entry) => entry.event === 'start' && entry.skippedHitl?.includes('1.1')), 'the skipped hitl ticket was not journalled')
+  await writeFile(join(dir, 'b.txt'), 'b\n', 'utf8')
+  await setPlan('1.2', 'built')
+  const landed = await call('bmad_loop_checkpoint', { taskId })
+  assert(readRun(dir).awaitingKind === 'hitl' && readRun(dir).current?.ref === '1.1' && !landed.includes('subagent('),
+    `with only the hitl ticket left the run did not wait for a person: ${landed}`)
+  console.log('· a hitl ticket first in line was skipped with a note, then waited for a person once it was the only one left')
 }
 
 {

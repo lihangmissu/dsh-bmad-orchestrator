@@ -146,6 +146,38 @@ test('a ticket read separates "nothing to do" from "could not read"', () => {
   assert.equal(pickOutcome({ ok: true, ready: [], inProgress: [], blocked: [{ ref: '1.3' }] }).kind, 'blocked')
 })
 
+test('the first ready ticket decides: only hitl rows are skipped, and they are reported', () => {
+  const pick = (ready) => pickOutcome({ ok: true, ready, inProgress: [], blocked: [] })
+  const free = { ref: '1.2', refined: true }
+
+  // BMAD's unattended guide honors a plan_checkpoint where it stands: no building past it.
+  const story = pick([{ ref: '1.1', plan_checkpoint: true, refined: true }, free])
+  assert.equal(story.ticket.ref, '1.1')
+  assert.equal(approvalKind(story.ticket), 'plan')
+  assert.equal(story.skipped, undefined)
+
+  // An unrefined plan_checkpoint ticket is dispatched for its planning leg, in order.
+  const planning = pick([{ ref: '1.1', plan_checkpoint: true, refined: false }, free])
+  assert.equal(planning.ticket.ref, '1.1')
+  assert.equal(approvalKind(planning.ticket), null)
+
+  // A hitl row is skipped and named, including one flagged only on the entry.
+  const skipped = pick([{ ref: '1.1', hitl: true }, { ref: '1.2', drift: { hitl: { entry: true } } }, { ref: '1.3', refined: true }, free])
+  assert.equal(skipped.ticket.ref, '1.3')
+  assert.deepEqual(skipped.skipped.map((ticket) => ticket.ref), ['1.1', '1.2'])
+
+  // Behind a skipped hitl row, a plan_checkpoint row still holds the run.
+  const behind = pick([{ ref: '1.1', hitl: true }, { ref: '1.2', plan_checkpoint: true, refined: true }, free])
+  assert.equal(behind.ticket.ref, '1.2')
+  assert.deepEqual(behind.skipped.map((ticket) => ticket.ref), ['1.1'])
+
+  // Only hitl rows left: the run waits on the first one.
+  const waiting = pick([{ ref: '1.1', hitl: true }, { ref: '1.4', hitl: true }])
+  assert.equal(waiting.ticket.ref, '1.1')
+  assert.equal(approvalKind(waiting.ticket), 'hitl')
+  assert.equal(waiting.skipped, undefined)
+})
+
 test('a container root is an actionable error, not an empty tree', () => {
   const root = classifyTicketList({ initiatives: [{ slug: 'initiative-a' }] })
   assert.equal(root.ok, false)
