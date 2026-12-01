@@ -4,9 +4,9 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  acquireProject, approvalKind, bmadVersion, classifyTicketList, epicNeedsClosure, evidenceProblems, isEnvFault, needsApproval, planStatusProblem, reviewOnlyChange, resumeEmptyAction, nextTicketState, pickOutcome, readRun, renderDelegation,
-  renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
-  startDirtyProblem, stateDir, workChanged, writeRun,
+  acquireProject, activeInitiative, approvalKind, blockedReasonOf, bmadVersion, frontmatterOf, frontmatterStatus, classifyTicketList, commitBoardChange, commitRetrospective, commitTicket, commitWip, epicNeedsClosure, epicStatus, escalationAdvice, evidenceProblems, pathDirty, gitState, harvestDeferred, initiativeProblem, isEnvFault, lensesProblem, needsApproval, needsPlanningLeg, planStatusProblem, preserveAndRollback, readPlanFields, reviewDecision, reviewMode, skillBlockedReason, resumeEmptyAction, nextTicketState, pickOutcome, readRun, renderDelegation, retargetCommits, unresolvedRunResult,
+  renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, reviewDepthProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
+  startDirtyProblem, stateDir, workChanged, writeRun, dirtyPaths, onlyPlanningOutput, epicRows,
 } from '../lib/dshloop.js'
 
 process.env.DSH_HOME = await mkdtemp(join(tmpdir(), 'bmad-hub-loop-home-'))
@@ -163,26 +163,218 @@ test('HITL and plan-checkpoint tickets need approval', () => {
   assert.equal(needsApproval(undefined), false)
   assert.equal(approvalKind({ hitl: true }), 'hitl')
   assert.equal(approvalKind({ plan_checkpoint: true }), 'plan')
+  assert.equal(approvalKind({ plan_checkpoint: true, refined: true }), 'plan')
   assert.equal(approvalKind({}), null)
 })
 
-test('a worktree whose only change is the review artifact is not work', () => {
-  assert.equal(reviewOnlyChange('?? docs/reviews/1.1-review.md'), true)
-  assert.equal(reviewOnlyChange(' M a.txt\n?? docs/reviews/1.1-review.md'), false)
-  assert.equal(reviewOnlyChange(''), false)
+test('an unrefined plan-checkpoint ticket gets a planning leg instead of an up-front hold', () => {
+  const row = { ref: '1.3', title: 'T', plan_checkpoint: true, refined: false }
+  assert.equal(needsPlanningLeg(row), true)
+  assert.equal(approvalKind(row), null)
+  assert.equal(needsPlanningLeg({ plan_checkpoint: true, refined: true }), false)
+  assert.equal(needsPlanningLeg({ refined: false }), false)
+  const prompt = renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, row, { skillsDir: 'S', planOnly: true })
+  assert.match(prompt, /ticket 1\.3 Halt after planning\./)
+  assert.match(prompt, /ready-for-dev/)
+  assert.doesNotMatch(prompt, /Finalize/)
+  assert.match(renderDelegation({ path: 'X' }, { id: 'run-1' }, row, { planOnly: true }), /"plan ticket 1\.3"/)
 })
 
-test('a worker prompt tells a depth-0 subagent what to do about review', () => {
-  const prompt = renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, { ref: '1.1', title: 'T' }, { review: 'required' })
-  assert.match(prompt, /委派层级为 0/)
-  assert.match(prompt, /不要自己写评审文件/)
+test('a follow-up review re-runs the same ticket invocation in a fresh session', () => {
+  const row = { ref: '1.2', title: 'T' }
+  const out = renderDelegation({ path: 'X' }, { id: 'run-1' }, row, { skillsDir: 'S', followup: { plan: 'X/p.md', cycle: 2 } })
+  assert.match(out, /"review ticket 1\.2"/)
+  assert.match(out, /新的/)
+  assert.match(out, /调用输入（invocation）是：ticket 1\.2$/m)
+  assert.match(out, /第 2 轮/)
+})
+
+test('retry feedback reaches the worker verbatim', () => {
+  const prompt = renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, { ref: '1.1', title: 'T' }, { feedback: 'verify 失败：npm test' })
+  assert.match(prompt, /verify 失败：npm test/)
+})
+
+test('retry feedback only claims the tree changes the orchestrator actually made', () => {
+  const render = (feedback) => renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, { ref: '1.1', title: 'T' }, { feedback })
+  const bare = render({ text: 'plan 状态是 draft', wip: false, rearmed: false })
+  assert.doesNotMatch(bare, /WIP|改回 in-progress/)
+  assert.match(bare, /针对上面的原因修复/)
+  assert.match(render({ text: 'x', wip: true, rearmed: false }), /已由编排器提交为 WIP 提交。针对/)
+  assert.match(render({ text: 'x', wip: true, rearmed: true }), /WIP 提交；plan 已从 built 改回 in-progress/)
+})
+
+test('plan frontmatter is read only from the frontmatter, with or without a trailing comment', () => {
+  assert.equal(frontmatterStatus(frontmatterOf('---\nticket: 1\nstatus: built # set by Finalize\n---\n')), 'built')
+  assert.equal(frontmatterStatus(frontmatterOf('---\nticket: 1\nstatus: "in-review"\n---\n')), 'in-review')
+  assert.equal(frontmatterStatus(frontmatterOf('---\nticket: 1\n---\n\nstatus: built\n')), undefined)
+  assert.equal(frontmatterOf('# no frontmatter\nstatus: built\n'), '')
+  assert.equal(blockedReasonOf('status: blocked\nblocked_reason: |\n  which currency?\n  EUR or USD\nreview: quick'), 'which currency? EUR or USD')
+  assert.equal(blockedReasonOf("blocked_reason: 'intent gap' # from step 2"), 'intent gap')
+  assert.equal(blockedReasonOf('status: blocked'), '')
+})
+
+test('the review setting keeps the pre-1.1 spelling and defaults to the skill recommendation', () => {
+  assert.equal(reviewMode('always'), 'always')
+  assert.equal(reviewMode('required'), 'always')
+  assert.equal(reviewMode('off'), 'off')
+  assert.equal(reviewMode('auto'), 'auto')
+  assert.equal(reviewMode(undefined), 'auto')
+  assert.equal(reviewMode('thorough'), 'auto')
+})
+
+test('review decisions follow the skill recommendation and the cycle cap', () => {
+  assert.deepEqual(reviewDecision({ review: 'off', recommended: true }), { action: 'land' })
+  assert.deepEqual(reviewDecision({ recommended: false }), { action: 'land' })
+  assert.deepEqual(reviewDecision({ recommended: true }), { action: 'review', cycle: 1 })
+  assert.deepEqual(reviewDecision({ review: 'always', cycles: 0 }), { action: 'review', cycle: 1 })
+  assert.deepEqual(reviewDecision({ review: 'always', cycles: 1 }), { action: 'land' })
+  const capped = reviewDecision({ recommended: true, cycles: 2, maxReviewCycles: 2 })
+  assert.equal(capped.action, 'land')
+  assert.match(capped.warning, /2 轮/)
+})
+
+test('a finished plan with a review route must show the lenses it ran', () => {
+  assert.match(lensesProblem({ status: 'built', review: 'quick', lenses_ran: [] }), /自审/)
+  assert.match(lensesProblem({ status: 'done', lenses_ran: [] }), /缺失/)
+  assert.equal(lensesProblem({ status: 'built', review: 'quick', lenses_ran: ['adversarial'] }), undefined)
+  assert.equal(lensesProblem({ status: 'built', review: 'none', lenses_ran: [] }), undefined)
+  assert.equal(lensesProblem({ status: 'in-review', review: 'quick', lenses_ran: [] }), undefined)
+})
+
+test('a run stays pinned to the initiative it started on', async () => {
+  const dir = await project()
+  assert.equal(activeInitiative(dir), undefined)
+  await mkdir(join(dir, '_bmad', 'custom'), { recursive: true })
+  const config = join(dir, '_bmad', 'custom', 'config.user.toml')
+  await writeFile(config, '[bmm]\nactive_initiative = "alpha"\n', 'utf8')
+  assert.equal(activeInitiative(dir), 'alpha')
+  assert.equal(initiativeProblem({ initiative: 'alpha' }, dir), undefined)
+  assert.equal(initiativeProblem({}, dir), undefined)
+  await writeFile(config, '[bmm]\nactive_initiative = "beta"\n', 'utf8')
+  assert.match(initiativeProblem({ initiative: 'alpha' }, dir), /beta[\s\S]*alpha/)
+})
+
+test('deferred findings land in the initiative ledger once, in bmad-build shape', async () => {
+  const dir = await project()
+  const plan = join(dir, '_bmad-output', 'alpha', 'tickets', 'e1', 'story-1-plan.md')
+  assert.equal(harvestDeferred(dir, 'alpha', plan, []).added, 0)
+  assert.equal(harvestDeferred(dir, 'alpha', plan, [{ summary: 's' }]).ok, false)
+  await mkdir(join(dir, '_bmad-output', 'alpha'), { recursive: true })
+  const items = [{ summary: 'N+1 query\nin list', evidence: 'list.js:40', severity: 'medium' }, { evidence: 'no summary' }]
+  const first = harvestDeferred(dir, 'alpha', plan, items)
+  assert.equal(first.ok, true)
+  assert.equal(first.added, 1)
+  const ledger = await readFile(first.ledger, 'utf8')
+  assert.equal(ledger, [
+    '# Deferred work',
+    '',
+    '- source_plan: `_bmad-output/alpha/tickets/e1/story-1-plan.md`',
+    '  summary: N+1 query in list',
+    '  evidence: list.js:40',
+    '  severity: medium',
+    '',
+  ].join('\n'))
+  assert.equal(harvestDeferred(dir, 'alpha', plan, items).added, 0)
+})
+
+test('the same finding twice in one plan is recorded once', async () => {
+  const dir = await project()
+  await mkdir(join(dir, '_bmad-output', 'alpha'), { recursive: true })
+  const plan = join(dir, '_bmad-output', 'alpha', 'story-1-plan.md')
+  const twice = harvestDeferred(dir, 'alpha', plan, [{ summary: 'slow list' }, { summary: 'slow list', evidence: 'again' }])
+  assert.equal(twice.added, 1)
+})
+
+test('a ledger that cannot be written is reported, not thrown', async () => {
+  const dir = await project()
+  await mkdir(join(dir, '_bmad-output', 'alpha', 'deferred-work.md'), { recursive: true })
+  const plan = join(dir, '_bmad-output', 'alpha', 'story-1-plan.md')
+  const failed = harvestDeferred(dir, 'alpha', plan, [{ summary: 'slow list' }])
+  assert.equal(failed.ok, false)
+  assert.equal(failed.added, 0)
+  assert.match(failed.error, /写不进/)
+})
+
+test('plan fields are read with a real YAML parser, Chinese text intact', { timeout: 240_000 }, async () => {
+  const dir = await project()
+  const plan = join(dir, 'story-plan.md')
+  await writeFile(plan, [
+    '---',
+    'status: built',
+    'review: quick',
+    'lenses_ran: [adversarial, edge-cases]',
+    'followup_review_recommended: true',
+    'deferred:',
+    '  - summary: >-',
+    '      缓存键没有带上',
+    '      语言区域 locale',
+    '    evidence: |',
+    '      cache.js:12',
+    '---',
+    '# Plan',
+  ].join('\n'), 'utf8')
+  const read = await readPlanFields(plan)
+  assert.equal(read.ok, true, read.error)
+  assert.equal(read.fields.status, 'built')
+  assert.equal(read.fields.review, 'quick')
+  assert.deepEqual(read.fields.lenses_ran, ['adversarial', 'edge-cases'])
+  assert.equal(read.fields.followup_review_recommended, true)
+  assert.equal(read.fields.deferred[0].summary, '缓存键没有带上 语言区域 locale')
+  assert.equal((await readPlanFields(join(dir, 'missing.md'))).ok, false)
+})
+
+test('blocked advice follows the reason the skill gave', async () => {
+  const converge = escalationAdvice('1.1', 'review repair loop exceeded 5 iterations').join('\n')
+  assert.match(converge, /bmad-build/)
+  const intent = escalationAdvice('1.1', 'intent gap: which currency?').join('\n')
+  assert.match(intent, /bmad-agent-po/)
+  assert.match(intent, /tickets\.py mark 1\.1 <status>/)
+  const dir = await project()
+  const plan = join(dir, 'story-plan.md')
+  await writeFile(plan, 'x', 'utf8')
+  await writeFile(join(dir, 'story-plan.patch'), 'diff', 'utf8')
+  assert.match(escalationAdvice('1.1', 'intent gap', plan).join('\n'), /story-plan\.patch/)
+})
+
+test('an unresolved-ticket result file is found only when it is new', async () => {
+  const dir = await project()
+  assert.equal(unresolvedRunResult(dir, 'alpha', new Date().toISOString()), undefined)
+  const folder = join(dir, '_bmad-output', 'alpha')
+  await mkdir(folder, { recursive: true })
+  const before = new Date(Date.now() - 60_000).toISOString()
+  await writeFile(join(folder, 'bmad-build-auto-result-20261130.md'), 'could not resolve ticket 9.9', 'utf8')
+  assert.match(unresolvedRunResult(dir, 'alpha', before), /bmad-build-auto-result-20261130\.md$/)
+  assert.equal(unresolvedRunResult(dir, 'alpha', new Date(Date.now() + 60_000).toISOString()), undefined)
+  assert.equal(unresolvedRunResult(dir, undefined, before), undefined)
+})
+
+test('a worker prompt leaves review, HALT and commit to the build skill', () => {
+  const prompt = renderWorkerPrompt({ path: 'X' }, { id: 'run-1' }, { ref: '1.1', title: 'T' })
+  assert.match(prompt, /独立评审/)
+  assert.match(prompt, /HALT/)
+  assert.match(prompt, /Finalize/)
+  assert.doesNotMatch(prompt, /自审|不要 git commit|status: built|docs\/reviews/)
 })
 
 test('the worker prompt carries the DSH equivalent of the ticket route', () => {
   const prompt = renderWorkerPrompt({ path: 'D:\\proj' }, { id: 'run-1' }, { ref: '1.2', title: 'T' }, { skillsDir: 'D:\\skills' })
   assert.match(prompt, /render_skill\.py/)
   assert.match(prompt, /bmad-build-auto/)
-  assert.match(prompt, /把输出里所有 \{ticket_args\} 替换为 1\.2/)
+  assert.match(prompt, /调用输入（invocation）是：ticket 1\.2$/m)
+  assert.match(prompt, /输出里所有 \{ticket_args\} 替换为 1\.2/)
+  assert.match(prompt, /不要脱离技能自己实现/)
+  assert.doesNotMatch(prompt, /status: built/)
+})
+
+test('a subagent worker needs a host depth of two for the review lenses', () => {
+  const at = (depth) => ({ resolveMaxDepth: () => depth })
+  assert.match(reviewDepthProblem('subagent', at(1)), /层数上限是 1/)
+  assert.match(reviewDepthProblem('subagent', at(0)), /worker/)
+  assert.equal(reviewDepthProblem('subagent', at(2)), undefined)
+  assert.equal(reviewDepthProblem('subagent', at(undefined)), undefined)
+  assert.equal(reviewDepthProblem('self', at(1)), undefined)
+  assert.equal(reviewDepthProblem('subagent', undefined), undefined)
+  assert.equal(reviewDepthProblem('subagent', { resolveMaxDepth: () => { throw new Error('x') } }), undefined)
 })
 
 test('a ticket is only accepted when its plan is built or done', async () => {
@@ -197,6 +389,20 @@ test('a ticket is only accepted when its plan is built or done', async () => {
   await writeFile(plan, '---\nticket: 1\nstatus: done\n---\n', 'utf8')
   assert.equal(planStatusProblem(found), undefined)
   assert.match(planStatusProblem({ ok: false, error: 'boom' }), /boom/)
+})
+
+test('a plan the build skill blocked is an escalation that keeps its reason', async () => {
+  const dir = await project()
+  const plan = join(dir, 'story-1-plan.md')
+  const found = { ok: true, plan }
+  assert.equal(skillBlockedReason(found), undefined)
+  await writeFile(plan, '---\nticket: 1\nstatus: in-progress\n---\n', 'utf8')
+  assert.equal(skillBlockedReason(found), undefined)
+  await writeFile(plan, '---\nticket: 1\nstatus: blocked\nblocked_reason: "intent gap: which currency?"\n---\n', 'utf8')
+  assert.equal(skillBlockedReason(found), 'intent gap: which currency?')
+  await writeFile(plan, '---\nticket: 1\nstatus: blocked\n---\n', 'utf8')
+  assert.match(skillBlockedReason(found), /没有写原因/)
+  assert.equal(skillBlockedReason({ ok: false, error: 'boom' }), undefined)
 })
 
 test('an epic closes only when every ticket is done or dropped', () => {
@@ -263,8 +469,24 @@ test('126/127 and the configured rc are environment faults, not code failures', 
   assert.equal(isEnvFault(75, 0), false)
 })
 
+test('uncommitted paths are read from git status, trimmed or not', () => {
+  assert.deepEqual(dirtyPaths(' M src/a.js\n?? notes.txt\nR  old.md -> new.md\n M "docs/a b.md"'), ['src/a.js', 'notes.txt', 'old.md', 'new.md', 'docs/a b.md'])
+  assert.deepEqual(dirtyPaths('M M.txt\nMM b.js'), ['M.txt', 'b.js'])
+  assert.deepEqual(dirtyPaths(''), [])
+})
+
+test('planning output is recognised only when nothing else is uncommitted', () => {
+  assert.equal(onlyPlanningOutput('?? _bmad-output/'), true)
+  assert.equal(onlyPlanningOutput('M _bmad-output/epic-a/epic-a.md\n?? _bmad-output/epic-a/tickets/'), true)
+  assert.equal(onlyPlanningOutput('?? _bmad-output/\n M src/a.js'), false)
+  assert.equal(onlyPlanningOutput('?? _bmad-output-old/x.md'), false)
+  assert.equal(onlyPlanningOutput('R  _bmad-output/a.md -> docs/a.md'), false)
+  assert.equal(onlyPlanningOutput(''), false)
+})
+
 test('a fresh run starts from a clean worktree unless opted out', () => {
   assert.match(startDirtyProblem({ dirty: true }), /未提交改动/)
+  assert.match(startDirtyProblem({ dirty: true, status: ' M src/a.js\n?? notes.txt' }), /未提交的：src\/a\.js、notes\.txt/)
   assert.equal(startDirtyProblem({ dirty: false }), undefined)
   assert.equal(startDirtyProblem({ dirty: true }, { allowDirtyBaseline: true }), undefined)
   assert.match(startDirtyProblem(undefined), /git 不可用/)
@@ -301,7 +523,7 @@ test('the worker prompt is self-contained for a fresh context', () => {
   assert.match(prompt, /Add login/)
   assert.match(prompt, /TASK\.md/)
   assert.match(prompt, /bmad-build-auto/)
-  assert.match(prompt, /不要自己把 ticket 标成 done/)
+  assert.match(prompt, /不要把 ticket 标成 done/)
 })
 
 test('delegation hands the ticket to a subagent with the project cwd by default', () => {
@@ -331,8 +553,182 @@ test('the ticket prompt names the ticket and forbids marking it done', () => {
   assert.doesNotMatch(prompt, /tickets\.py mark/)
 })
 
+async function repo() {
+  const { spawnSync } = await import('node:child_process')
+  const dir = await project()
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@local', ...args], { cwd: dir, encoding: 'utf8' })
+  git('init', '-q')
+  await writeFile(join(dir, 'kept.txt'), 'base\n', 'utf8')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'base')
+  return { dir, git }
+}
 
+test('an epic boundary commits only its retrospective, and pathDirty sees the epic folder', async () => {
+  const { dir, git } = await repo()
+  const folder = join(dir, '_bmad-output', 'initiative-x', 'tickets', 'epic-a')
+  await mkdir(folder, { recursive: true })
+  const retro = join(folder, 'epic-a-retrospective.md')
+  await writeFile(retro, '---\nverdict: accepted\n---\n', 'utf8')
+  await writeFile(join(dir, 'kept.txt'), 'edited by a person\n', 'utf8')
+  const committed = await commitRetrospective(dir, 'epic-a', retro)
+  assert.equal(committed.ok, true)
+  assert.equal(committed.committed, true)
+  assert.match(committed.commit, /^[0-9a-f]{7,}$/)
+  assert.match(git('log', '-1', '--format=%B').stdout, /^chore\(retro\): epic-a retrospective\n\nBmad-Epic: epic-a/)
+  assert.deepEqual(git('show', '--name-only', '--format=', 'HEAD').stdout.trim().split('\n'),
+    ['_bmad-output/initiative-x/tickets/epic-a/epic-a-retrospective.md'])
+  assert.equal(git('status', '--porcelain').stdout.trim(), 'M kept.txt')
+  assert.deepEqual(await commitRetrospective(dir, 'epic-a', retro), { ok: true, committed: false })
+  assert.equal(await pathDirty(dir, folder), false)
+  await writeFile(join(folder, 'epic-a.md'), '---\nstatus: done\n---\n', 'utf8')
+  assert.equal(await pathDirty(dir, folder), true)
+})
 
+test('an epic\'s status is the one its file states', () => {
+  const data = { epics: [{ slug: 'epic-a', status: 'done' }, { slug: 'epic-b', status: 'in-progress' }] }
+  assert.equal(epicStatus(data, 'epic-a'), 'done')
+  assert.equal(epicStatus(data, 'epic-b'), 'in-progress')
+  assert.equal(epicStatus(data, 'epic-c'), undefined)
+})
 
+test('the skill commits and an uncommitted tail land as one ticket commit with trailers', async () => {
+  const { dir, git } = await repo()
+  const baseline = git('rev-parse', 'HEAD').stdout.trim()
+  await writeFile(join(dir, 'a.txt'), 'a\n', 'utf8')
+  git('add', '-A'); git('commit', '-q', '-m', 'feat: part one')
+  await writeFile(join(dir, 'b.txt'), 'b\n', 'utf8')
+  git('add', '-A'); git('commit', '-q', '-m', 'fix: review patch')
+  await writeFile(join(dir, 'c.txt'), 'c\n', 'utf8')
+  const committed = await commitTicket(dir, '1.1', 'One', { plan: 'p/story-1-plan.md', baseline })
+  assert.equal(committed.ok, true)
+  assert.equal(committed.squashed, 2)
+  assert.equal(git('rev-parse', 'HEAD~1').stdout.trim(), baseline)
+  const message = git('log', '-1', '--format=%B').stdout
+  assert.match(message, /- feat: part one\n- fix: review patch/)
+  assert.match(message, /Bmad-Ticket: 1\.1\nBmad-Plan: p\/story-1-plan\.md/)
+  assert.deepEqual(git('show', '--name-only', '--format=', 'HEAD').stdout.trim().split('\n').sort(), ['a.txt', 'b.txt', 'c.txt'])
+  assert.equal(git('status', '--porcelain').stdout, '')
+})
 
+test('commit ids the worker quoted are pointed at the ticket commit', async () => {
+  const { dir, git } = await repo()
+  const baseline = git('rev-parse', 'HEAD').stdout.trim()
+  await writeFile(join(dir, 'a.txt'), 'a\n', 'utf8')
+  git('add', '-A'); git('commit', '-q', '-m', 'feat: a')
+  const worker = git('rev-parse', 'HEAD').stdout.trim()
+  const committed = await commitTicket(dir, '1.1', 'One', { baseline })
+  assert.deepEqual(committed.replaced, [worker])
+  const summary = `added a, committed ${worker.slice(0, 7)}; baseline ${baseline.slice(0, 7)}; tests 5/5 OK`
+  assert.equal(retargetCommits(summary, committed.replaced, committed.sha),
+    `added a, committed ${committed.sha.slice(0, 7)}; baseline ${baseline.slice(0, 7)}; tests 5/5 OK`)
+  assert.equal(retargetCommits(null, committed.replaced, committed.sha), null)
+  assert.equal(retargetCommits(summary, [], committed.sha), summary)
+})
 
+test('retry WIP commits are folded into the ticket commit without their subjects', async () => {
+  const { dir, git } = await repo()
+  const baseline = git('rev-parse', 'HEAD').stdout.trim()
+  assert.deepEqual(await commitWip(dir, '1.1', 'attempt 1'), { ok: true, committed: false })
+  await writeFile(join(dir, 'a.txt'), 'half\n', 'utf8')
+  assert.deepEqual(await commitWip(dir, '1.1', 'attempt 1'), { ok: true, committed: true })
+  assert.equal(git('log', '-1', '--format=%s').stdout.trim(), 'wip: ticket 1.1 attempt 1')
+  await writeFile(join(dir, 'a.txt'), 'done\n', 'utf8')
+  git('add', '-A'); git('commit', '-q', '-m', 'feat: finish a')
+  const committed = await commitTicket(dir, '1.1', 'One', { baseline })
+  assert.equal(committed.ok, true)
+  assert.equal(git('rev-parse', 'HEAD~1').stdout.trim(), baseline)
+  const message = git('log', '-1', '--format=%B').stdout
+  assert.match(message, /- feat: finish a/)
+  assert.doesNotMatch(message, /wip:/)
+})
+
+test('a ticket commit refuses a HEAD that no longer descends from the baseline', async () => {
+  const { dir, git } = await repo()
+  const baseline = git('rev-parse', 'HEAD').stdout.trim()
+  git('checkout', '-q', '--orphan', 'elsewhere')
+  git('commit', '-q', '-m', 'unrelated')
+  const head = git('rev-parse', 'HEAD').stdout.trim()
+  const committed = await commitTicket(dir, '1.1', 'One', { baseline })
+  assert.equal(committed.ok, false)
+  assert.match(committed.error, /基线/)
+  assert.equal(git('rev-parse', 'HEAD').stdout.trim(), head)
+})
+
+test('a failed attempt is preserved on a ref and the tree returns to its baseline', async () => {
+  const { dir, git } = await repo()
+  const start = nextTicketState(await gitState(dir), '1.1', 'one', 'e')
+  await writeFile(join(dir, 'kept.txt'), 'edited by the attempt\n', 'utf8')
+  await writeFile(join(dir, 'leftover.txt'), 'half done\n', 'utf8')
+  const result = await preserveAndRollback(dir, start, '1.1')
+  assert.equal(result.ok, true)
+  assert.equal(result.rolledBack, true)
+  assert.equal(result.preserved.length, 1)
+  assert.match(result.preserved[0], /^refs\/attempt-preserve-dirty\/1\.1-/)
+  assert.equal(git('status', '--porcelain').stdout.trim(), '')
+  assert.equal(await readFile(join(dir, 'kept.txt'), 'utf8'), 'base\n')
+  assert.equal(git('show', `${result.preserved[0]}:leftover.txt`).stdout, 'half done\n')
+  assert.equal(git('show', `${result.preserved[0]}:kept.txt`).stdout, 'edited by the attempt\n')
+})
+
+test('commits the worker made are kept on a branch before the reset', async () => {
+  const { dir, git } = await repo()
+  const start = nextTicketState(await gitState(dir), '1.2', 'two', 'e')
+  await writeFile(join(dir, 'committed.txt'), 'x\n', 'utf8')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'worker commit')
+  const result = await preserveAndRollback(dir, start, '1.2')
+  assert.equal(result.ok, true)
+  assert.match(result.preserved[0], /^attempt-preserve\/1\.2-/)
+  assert.equal(git('rev-parse', 'HEAD').stdout.trim(), start.baseline)
+  assert.equal(git('show', `${result.preserved[0]}:committed.txt`).stdout, 'x\n')
+})
+
+test('a dirty baseline is never reset', async () => {
+  const { dir, git } = await repo()
+  await writeFile(join(dir, 'kept.txt'), 'user edit before the ticket\n', 'utf8')
+  const start = nextTicketState(await gitState(dir), '1.3', 'three', 'e')
+  await writeFile(join(dir, 'attempt.txt'), 'x\n', 'utf8')
+  const result = await preserveAndRollback(dir, start, '1.3')
+  assert.equal(result.ok, false)
+  assert.equal(await readFile(join(dir, 'kept.txt'), 'utf8'), 'user edit before the ticket\n')
+  assert.match(git('status', '--porcelain').stdout, /attempt\.txt/)
+})
+
+test('an attempt that changed nothing needs no rollback', async () => {
+  const { dir } = await repo()
+  const start = nextTicketState(await gitState(dir), '1.4', 'four', 'e')
+  assert.deepEqual(await preserveAndRollback(dir, start, '1.4'), { ok: true, rolledBack: false, preserved: [] })
+})
+
+test('a board write is committed on its own so the next ticket starts clean', async () => {
+  const { dir, git } = await repo()
+  await writeFile(join(dir, 'plan.md'), 'status: blocked\n', 'utf8')
+  assert.deepEqual(await commitBoardChange(dir, '1.5', 'deferred'), { ok: true, committed: true })
+  assert.equal(git('status', '--porcelain').stdout.trim(), '')
+  assert.match(git('log', '-1', '--format=%B').stdout, /Bmad-Ticket: 1\.5/)
+  assert.deepEqual(await commitBoardChange(dir, '1.5', 'deferred'), { ok: true, committed: false })
+})
+
+test('a standalone epic is its own container: closure is read from the container status', () => {
+  const tickets = [{ ref: '1', epic: 'epic-solo', state: 'done' }, { ref: '2', epic: 'epic-solo', state: 'done' }]
+  const open = { container_type: 'epic', folder: 'epic-solo', container_status: '', tickets }
+  assert.deepEqual(epicRows(open), [{ slug: 'epic-solo', folder: 'epic-solo', status: '', standalone: true }])
+  assert.equal(epicNeedsClosure(open, 'epic-solo'), true)
+  assert.equal(epicStatus(open, 'epic-solo'), '')
+  const closed = { ...open, container_status: 'done' }
+  assert.equal(epicNeedsClosure(closed, 'epic-solo'), false)
+  assert.equal(epicStatus(closed, 'epic-solo'), 'done')
+  const unfinished = { ...open, tickets: [tickets[0], { ref: '2', epic: 'epic-solo', state: 'ready' }] }
+  assert.equal(epicNeedsClosure(unfinished, 'epic-solo'), false)
+  // An initiative lists its epics; its own folder is not an epic.
+  assert.deepEqual(epicRows({ container_type: 'initiative', folder: 'initiative-x', tickets }), [])
+  assert.equal(epicNeedsClosure({ container_type: 'initiative', folder: 'epic-solo', tickets }, 'epic-solo'), false)
+})
+
+test('nextTicketState keeps ticket risk so retry and follow-up prompts do not lose it', () => {
+  const withRisk = nextTicketState({ head: 'abc', status: '', dirty: false }, '1.1', 'Core', 'epic-a', 'medium')
+  assert.equal(withRisk.risk, 'medium')
+  const withoutRisk = nextTicketState({ head: 'abc', status: '', dirty: false }, '1.2', 'Sub', 'epic-a')
+  assert.equal('risk' in withoutRisk, false)
+})

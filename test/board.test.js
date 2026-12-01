@@ -29,6 +29,17 @@ test('gaps name blocked, unrefined and empty work', () => {
   assert.deepEqual(board.gaps.unrefinedEpics.map((epic) => epic.slug), ['epic-b'])
 })
 
+test('an epic whose tickets are all finished waits for the user to close it', () => {
+  const finished = [{ ref: '1.1', epic: 'epic-a', state: 'done' }, { ref: '1.2', epic: 'epic-a', state: 'dropped' }]
+  const open = buildBoard({ tickets: finished, epics: [{ slug: 'epic-a', status: 'in-progress' }] }).epics[0]
+  assert.equal(open.awaitingClosure, true)
+  assert.equal(open.closed, false)
+  const closed = buildBoard({ tickets: finished, epics: [{ slug: 'epic-a', status: 'done' }] }).epics[0]
+  assert.equal(closed.awaitingClosure, false)
+  assert.equal(closed.closed, true)
+  assert.equal(buildBoard({ tickets, epics }).epics[0].awaitingClosure, false)
+})
+
 test('totals count tickets and epics', () => {
   const board = buildBoard({ tickets, epics })
   assert.deepEqual(board.totals, { tickets: 3, epics: 3, done: 1, blocked: 1 })

@@ -110,3 +110,33 @@ test('the icon renders an svg marked as a plugin part', () => {
   assert.match(rendered, /"tagName"|"type":"svg"|svg/)
   assert.match(rendered, /dsh-bmad-orchestrator/)
 })
+
+test('filterProjects filters by status and search query', () => {
+  const items = [
+    { id: '1', name: 'Alpha', title: 'Alpha CLI', status: 'running', path: '/a' },
+    { id: '2', name: 'Beta', title: 'Beta Web', status: 'done', path: '/b' },
+    { id: '3', name: 'Old', title: 'Old Archive', status: 'archived', path: '/old' },
+  ]
+  assert.deepEqual(module.filterProjects(items, 'all', '').map((x) => x.id), ['1', '2'])
+  assert.deepEqual(module.filterProjects(items, 'active', '').map((x) => x.id), ['1'])
+  assert.deepEqual(module.filterProjects(items, 'done', '').map((x) => x.id), ['2'])
+  assert.deepEqual(module.filterProjects(items, 'archived', '').map((x) => x.id), ['3'])
+  assert.deepEqual(module.filterProjects(items, 'all', 'web').map((x) => x.id), ['2'])
+})
+
+test('formatLocalTime converts ISO timestamps to local clock and journalLabel translates events', () => {
+  const iso = '2026-12-01T10:33:23.000Z'
+  const local = new Date(iso)
+  const expectedTime = [local.getHours(), local.getMinutes(), local.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+  assert.equal(module.formatLocalTime(iso, 'time'), expectedTime)
+  assert.equal(module.formatLocalTime('', 'time'), '—')
+  assert.equal(module.journalLabel('followup-review'), '复审')
+  assert.equal(module.journalLabel('takeover'), '换会话接手')
+  assert.equal(module.journalLabel('custom-event'), 'custom-event')
+})
+
+test('client UI uses ticket consistently instead of 票', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  assert.equal(/张票|可开工的票|拆票/.test(source), false)
+})

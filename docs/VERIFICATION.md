@@ -1,15 +1,16 @@
-# Verification
+# 验证记录
 
-What was actually executed, and what it proves.
+实际执行了什么，以及它证明了什么。
 
-## Automated
+## 自动化测试
 
-| Command | Covers | Result |
+| 命令 | 覆盖范围 | 结果 |
 |---|---|---|
-| `node --test` | 120 unit/contract/tool tests: task registry, skills-root resolution, progress summarizer, run persistence, worktree evidence, state guards, resume pinning, clean start, environment faults, verify quoting, delegation prompts, TASK.md sync, panel client contract, **board aggregation**, **bundled skill frontmatter/catalog/provider**, **historical session matching** and **tool handlers driven through a stubbed `dsh-tools`** | **120 passed / 0 failed** |
-| `node scripts/integration.mjs` | Full deterministic core against a **real** BMAD v7 project: `bmad setup` → initial commit → ticket tree → `tickets.py next` → "no work fails / untracked work passes" evidence check → commit → `tickets.py mark done` → **unknown ref refused** → progress rollup → run/journal → **panel overview + project detail routes** | **all checks passed** |
+| `npm run test:all` | 发布 gate：先跑 `npm run check`（检查每个模块），再跑下面三行和两套 e2e 测试（[端到端 loop](#end-to-end-loop-110)） | **passed (2026-12-01)** |
+| `node --test` | 252 个 unit/contract/tool 测试（1.1.0）。1.1.0 新增：通过真实 PyYAML 解析的 plan 字段、frontmatter 解析、lens/评审决策与 `review` 设置、initiative 固定、deferred 台账、WIP squash、升级建议、未解决的结果、规划段 prompt、审批卡片（`test/gate.test.js`，以及 `test/tools.test.js` 中的卡片处理）、待我处理（`test/inbox.test.js`，带 subagent 的服务端收件箱）、交回报告（`test/handback.test.js`）、测试脚本篡改（`test/verify.test.js`）、`bmad-build-auto` 覆盖（`test/scaffold.test.js`）、TASK.md 结果 处理（`test/taskfile.test.js`），通过工具触发的深度拒绝、跨会话接手与防重复推进（`test/lease.test.js` 的驱动者规则真值表，`test/tools.test.js` 的空闲/已不在/判断不了三种接手、锁内按盘上 run 判断、停止、不重复弹卡）、不改写已推送的提交与提交身份（`test/git.test.js`，带裸远端仓库），以及接入已有仓库的检查与复用（`test/scaffold.test.js`、`test/tools.test.js`）、子进程编码（`test/loop.test.js`：GBK 输出被拒、跨块的 UTF-8、中文路径和引号、用户环境不被改动、没有 stdin、超时后进程树（包括工具起的子进程）先退出再返回、输出上限、用户配置了别的 git 日志编码时仍是 UTF-8、找不到命令算环境故障；多行 verify 命令拆成多条在 `test/verify.test.js`）。`test/review.test.js` 已随插件自带的 review 文件一起删除。原有的 0.x 覆盖：任务注册表、skills 根目录解析、进度汇总器、run 持久化、worktree 证据、状态守卫、resume 固定、干净启动、环境故障、verify 引号处理、委派 prompt、TASK.md 同步、面板客户端契约、**看板聚合**、**内置 skill 的 frontmatter/目录/provider**、**历史会话匹配**，以及**通过桩化的 `dsh-tools` 驱动的工具处理器** | **236 passed / 0 failed** |
+| `node scripts/integration.mjs` | 针对一个**真实的** BMAD v7 项目跑完整的确定性核心：`bmad setup` → 初始提交 → ticket 树 → `tickets.py next` → “没有工作则失败 / 未跟踪的工作则通过”证据检查 → 提交 → `tickets.py mark done` → **拒绝未知 ref** → 进度汇总 → run/journal → **面板概览 + 项目详情路由** | **all checks passed** |
 
-The integration run prints its steps; expected tail:
+集成测试会打印每一步；预期的结尾输出如下：
 
 ```
 · project ready: …\20261129-integration-demo
@@ -23,138 +24,163 @@ The integration run prints its steps; expected tail:
 ALL INTEGRATION CHECKS PASSED
 ```
 
-## What the integration run actually proves
+## 集成测试实际证明了什么
 
-1. `bmad_task_init`'s scaffold works against the installed BMAD 7.0.0 (not a mock).
-2. A v7 ticket tree written to `_bmad-output/…/tickets/` is recognized: `next` returns `1.1`.
-3. The loop's git baseline detects real work (HEAD moves after the simulated commit).
-4. `tickets.py mark done` is accepted and the board rolls up to `1/1 (100%)`.
-5. `run.json` + `journal.jsonl` persist and read back.
-6. The panel's HTTP handler returns `200` with the same progress and loop counters the UI renders.
+1. `bmad_task_init` 的脚手架能在已安装的 BMAD 7.0.0 上工作（不是 mock）。
+2. 写入 `_bmad-output/…/tickets/` 的 v7 ticket 树能被识别：`next` 返回 `1.1`。
+3. loop 的 git 基线能检测到真实工作（模拟提交后 HEAD 发生移动）。
+4. `tickets.py mark done` 被接受，看板汇总为 `1/1 (100%)`。
+5. `run.json` + `journal.jsonl` 能持久化并读回。
+6. 面板的 HTTP 处理器返回 `200`，其中的进度和 loop 计数与 UI 渲染的一致。
 
-## Not yet verified
+## 真实模型 run（2026-11-30）
 
-| Item | Why | How to close |
+桌面宿主中的一个 DeepSeek 模型通过 loop 跑完了 “Clean loop check”：
+两张 ticket，每张由一个新的 subagent 运行 `bmad-build-auto` 构建（已渲染的路线，
+plan 写为 `built`），由自动检测到的 `python -m unittest` verify
+（先 8 个、后 14 个测试），由 orchestrator 提交（`482c31e`、`50ccd76`），然后是
+epic gate 和回顾。这个 run **没有**经过 BMAD 的独立评审：两份 plan 都记录了
+`lenses_ran: []`，因为宿主的 subagent 深度是默认的 1，而 1.0 的 worker prompt
+让 worker 自我评审，而不是停下来。1.1.0 会拒绝深度低于 2 的 subagent loop，
+并把评审、HALT 和提交交给 skill。
+
+## 真实 DSH 窗口（2026-12-01）
+
+桌面宿主加载 1.1.0 后，一个模型驱动了一个 run：它展示了 plan 审批卡片和
+done 审批卡片，卡片被批准后继续了 run，提交了 epic 回顾，并把
+`review = "auto"` 交给 build skill。1.1.0 的其余部分由 e2e 测试套件覆盖：其中
+`tickets.py` 和插件是真实的，但 worker、回顾和 Sofia 的收尾由脚本直接写入对应文件
+来模拟；下表列出的就是因此仍未覆盖的部分。
+
+## 尚未验证
+
+| 项目 | 原因 | 如何补上 |
 |---|---|---|
-| Sidebar panel **in the real host** | The client contract is covered by a stubbed-module test (registration ids, label, first render), but styling and interaction need a browser; the running DSH process still holds the previous module generation | Restart DSH, open **BMAD** in the sidebar |
-| Real agent executing `bmad-build-auto` inside the loop | Requires a model turn | Restart, then run one real ticket end to end |
-| Feishu send/receive, cards, approvals | No Feishu app credentials | Configure the app in the sidebar, then DM the bot |
-| Loop resume after a host restart | Needs a persisted run + restart | Start a run, restart DSH, call `bmad_loop_state` |
-| Non-Windows platforms | Only Windows 11 + Node 22.17 exercised here | Run `node --test` and the integration script on macOS/Linux |
+| 真实模型在完整的 1.1.0 loop 中运行 `bmad-build-auto` | e2e 脚本自己写 plan、提交和回顾；只有 skill 本身能证明它遵守 `Halt after planning.`、把 built 的 plan 转去做后续评审，并按台账期望的格式写 `deferred:` | 在 DSH 窗口中把 subagent 深度设为 2，端到端跑一个包含两个 epic 的项目 |
+| 通过 Sofia 关闭 epic 边界 | 收尾是通过编辑 epic 文件模拟的 | 在 epic 边界处让 `bmad-agent-po` 关闭该 epic，检查 run 是否继续 |
+| 细化后的 `plan_checkpoint` story 卡片 | 窗口中只见过规划段的 plan 卡片 | 给一张细化后的 ticket 设置 `plan_checkpoint = true`，然后启动 loop |
+| 在窗口中过期的卡片 | 只用模拟计时器覆盖过 | 让一张卡片 15 分钟无人回答 |
+| 面板的 打开会话 / subagent 按钮 | 需要宿主的导航服务 | 在面板中打开一个正在运行的项目，点击这些按钮 |
+| 换个会话接着做 | 「另一个会话还在跑」靠宿主的会话状态（DSH 的 `AgentStatus` 只有 `idle` / `running`，不在注册表里算已不在）和 `subagents.listDescendants`，只用桩测过 | 跑 loop 时新开一个会话说「继续跑 X」，应被劝回原会话；等原会话这一轮结束（或关掉它）再试，应接手，且第一次验收不扣尝试次数 |
+| 接入已有仓库 | 真实 `bmad setup` 已在 e2e 里装进临时仓库；模型能否从一句话走到 `bmad_task_adopt`、再到 `bmad-project-context` 和 Sofia 还没看过 | 在 DSH 里说「把 D:\code\某个仓库 接进 BMAD」，跟着走一遍 |
+| **真实宿主中的**侧边栏面板 | 客户端契约已由一个桩模块测试覆盖（注册 id、标签、首次渲染），但样式和交互需要浏览器；正在运行的 DSH 进程仍持有上一代模块 | 重启 DSH，在侧边栏打开 **BMAD** |
+| 飞书收发、卡片、审批 | 没有飞书应用凭据 | 在侧边栏配置应用，然后私信机器人 |
+| 宿主重启后恢复 loop | 需要一个已持久化的 run 并重启 | 启动一个 run，重启 DSH，调用 `bmad_loop_state` |
+| 非 Windows 平台 | 这里只在 Windows 11 + Node 22.17 上跑过 | 在 macOS/Linux 上运行 `node --test` 和集成脚本 |
 
-## Live host check (2026-11-29, after DSH restart)
+## 实机宿主检查（2026-11-29，DSH 重启后）
 
-Executed against the running host on port 23626 with the 0.3.0 build:
+针对运行在端口 23626 上的宿主执行，使用 0.3.0 构建：
 
-| Step | Result |
+| 步骤 | 结果 |
 |---|---|
-| `GET /bmad-hub/api/overview` | 200 + project list — route registered |
-| 0.3.0 tool set present | `bmad_loop_start/checkpoint/state/stop` visible — new host generation loaded |
-| `bmad_task_init` | created `D:\workspace\dsh-projects\20261129-loop-live-check` with `_bmad/` |
-| Ticket tree | written and validated: `tickets.py next` → `ready_to_start: ["1.1"]` |
-| `bmad_loop_start` | picked `1.1`, recorded the baseline |
-| work + commit | `greeting.txt`, commit `0da1cc7` |
-| `bmad_loop_checkpoint` | ticket marked done, run finished, progress 1/1 (100 %) |
-| `bmad_loop_state` / panel API | showed `done`, `1/5`, last ticket `1.1` |
+| `GET /bmad-hub/api/overview` | 200 + 项目列表 —— 路由已注册 |
+| 0.3.0 工具集存在 | `bmad_loop_start/checkpoint/state/stop` 可见 —— 宿主的新一代模块已加载 |
+| `bmad_task_init` | 创建了 `D:\workspace\dsh-projects\20261129-loop-live-check`，其中包含 `_bmad/` |
+| ticket 树 | 已写入并校验：`tickets.py next` → `ready_to_start: ["1.1"]` |
+| `bmad_loop_start` | 选中 `1.1`，记录了基线 |
+| 工作 + 提交 | `greeting.txt`，提交 `0da1cc7` |
+| `bmad_loop_checkpoint` | ticket 标记为 done，run 结束，进度 1/1 (100 %) |
+| `bmad_loop_state` / 面板 API | 显示 `done`、`1/5`，最后一张 ticket 为 `1.1` |
 
-**Two bugs found by this live run:**
+**这次实机运行发现了两个 bug：**
 
-1. **Skills root** — the panel reported `找不到 tickets.py`; the plugin looked under `<skills>/../..`. Fixed in `lib/paths.js`, used by the plugin and the scaffold.
-2. **False pass in the checkpoint** — a second ticket with *no work at all* was accepted. Root cause: the run state was written inside the project (`.bmad-hub/loop`), which dirtied the worktree immediately, so the "did anything change?" check always passed. Fixed by moving run state to `<DSH_HOME>/orchestrator/loops/` and comparing both HEAD and porcelain status against the start snapshot.
+1. **Skills 根目录** —— 面板报告 `找不到 tickets.py`；插件在 `<skills>/../..` 下查找。已在 `lib/paths.js` 中修复，插件和脚手架都使用它。
+2. **checkpoint 误判通过** —— 第二张*完全没有工作*的 ticket 被接受了。根因：run 状态写在项目内部（`.bmad-hub/loop`），这会立即弄脏 worktree，所以“有没有变化？”的检查总是通过。修复方式：把 run 状态移到 `<DSH_HOME>/orchestrator/loops/`，并把 HEAD 和 porcelain 状态都与启动时的快照比较。
 
-Both fixes are in source with tests; the running host still holds the 0.3.0 module generation, so a restart is required to re-run the live negative case (checkpoint must reject "no work").
+两个修复都已进入源码并带有测试；运行中的宿主仍持有 0.3.0 那一代模块，所以需要重启才能重跑实机反例（checkpoint 必须拒绝“没有工作”）。
 
-A temporary directory junction (`~/.agents/bmod-method` → `~/.agents/skills/bmod-method`) was used to finish the live run around bug 1 and has been removed.
+为绕过 bug 1 完成这次实机运行，曾临时使用一个目录联接（`~/.agents/bmod-method` → `~/.agents/skills/bmod-method`），现已删除。
 
-## Live host check, second pass (0.3.1 loaded)
+## 实机宿主检查，第二轮（已加载 0.3.1）
 
-| Step | Result |
+| 步骤 | 结果 |
 |---|---|
-| `bmad_loop_start` on ticket `1.3` | picked `1.3`, baseline recorded |
-| `bmad_loop_checkpoint` with **no work** | **rejected**: "工作树没有变化（无新提交、无未提交改动），无法证明 ticket 真的做了。第 1/2 次" |
-| create + commit `third.txt` | commit `cc25eee` |
-| `bmad_loop_checkpoint` again | accepted, ticket marked done, run finished |
-| panel API | `3/3 (100%)`, `loop 1/5 · done`, last `1.3` |
-| run state location | `<DSH_HOME>/orchestrator/loops/a0013cd7bff5/` — outside the project |
+| 对 ticket `1.3` 执行 `bmad_loop_start` | 选中 `1.3`，记录了基线 |
+| **没有工作**时执行 `bmad_loop_checkpoint` | **被拒绝**："工作树没有变化（无新提交、无未提交改动），无法证明 ticket 真的做了。第 1/2 次" |
+| 创建并提交 `third.txt` | 提交 `cc25eee` |
+| 再次执行 `bmad_loop_checkpoint` | 被接受，ticket 标记为 done，run 结束 |
+| 面板 API | `3/3 (100%)`、`loop 1/5 · done`，最后一张为 `1.3` |
+| run 状态位置 | `<DSH_HOME>/orchestrator/loops/a0013cd7bff5/` —— 在项目之外 |
 
-The screenshot of the sidebar panel confirmed the client half renders (title, cards, progress bars, status pills, environment line). Two cosmetic defects visible there were fixed in the same pass: a raw English `no active initiative` string is now an actionable Chinese reason, and the environment line no longer advertises `bmad-loop`/`pwsh`/`claude`, which the DSH-native loop does not use.
+侧边栏面板的截图确认客户端部分能正常渲染（标题、卡片、进度条、状态标签、环境行）。截图中可见的两个外观缺陷已在同一轮中修复：原先直接显示的英文字符串 `no active initiative` 改为一条可操作的中文原因；环境行不再列出 `bmad-loop`/`pwsh`/`claude`，DSH 原生 loop 并不使用它们。
 
-## Accepted risks (deliberately not fixed)
+## 已接受的风险（有意不修）
 
-| Risk | Why accepted |
+| 风险 | 接受理由 |
 |---|---|
-| `/bmad-hub/api/overview` has no authentication | Loopback-only route in the same trust domain as a local shell; DSH's own pages are loopback too. |
-| Project lock is process-local | The supported deployment is one DSH instance; two hosts on one project is unsupported, not silent. |
-| `spawnSync` environment probes | Three short probes, cached for 60 s; the cost is bounded and the panel needs them. |
-| Verify commands ignore abort | Commands are expected to finish within the tool budget; killing the process tree is deferred with worktree isolation. |
-| Scaffold answers are hardcoded to the two current BMAD questions | Correct for BMAD 7.0.0; revisit when a BMAD release changes `--list-config-questions`. |
-| `projectsRoot` defaults to `D:\...` in this profile's patch | It is this machine's chosen root, not a shipped default. |
-| Task `mode` is rewritten when a loop runs | The panel shows the engine that last ran; the declared mode is informational only. |
-| Tool layer has no automated tests | Superseded in 0.6.5: `test/tools.test.js` copies the plugin beside a stubbed `@deepseek-ai/dsh-tools` and drives the real handlers. |
+| `/bmad-hub/api/overview` 没有认证 | 仅限回环地址的路由，与本地 shell 处于同一信任域；DSH 自己的页面也只走回环地址。 |
+| 项目锁只在进程内有效 | 支持的部署方式是单个 DSH 实例；两个宿主操作同一个项目属于明确不支持的场景，而不是静默出错。 |
+| `spawnSync` 环境探测 | 三个短探测，缓存 60 s；开销有上限，且面板需要它们。 |
+| verify 命令忽略中止 | 命令预期在工具预算内完成；杀掉进程树的工作推迟到与 worktree 隔离一起做。 |
+| 脚手架的回答硬编码为 BMAD 当前的两个问题 | 对 BMAD 7.0.0 是正确的；等某个 BMAD 版本改变 `--list-config-questions` 时再重新审视。 |
+| 在这个 profile 的补丁中，`projectsRoot` 默认为 `D:\...` | 这是这台机器选定的根目录，不是随发布提供的默认值。 |
+| loop 运行时会改写任务的 `mode` | 面板显示最近一次运行的引擎；声明的 mode 仅供参考。 |
+| 工具层没有自动化测试 | 已在 0.6.5 中被取代：`test/tools.test.js` 把插件复制到一个桩化的 `@deepseek-ai/dsh-tools` 旁边，驱动真实的处理器。 |
 
-## Review-driven tests (0.6.4 / 0.6.5)
+## 由评审驱动的测试（0.6.4 / 0.6.5）
 
-The panel review named claims no test checked. Now covered:
+面板评审指出了一些没有测试验证的说法。现已覆盖：
 
-- `test/server.test.js` — ticket-domain errors, row normalization, session probing (with and without a session), 404 for `constructor`, detail-cache coalescing, the 20-entry journal cap, a JSON `null` run file.
-- `test/tools.test.js` — `apply()` against a fake context with a stubbed `dsh-tools`: tool registration, list, stop (paused and finished), archive, finish (including `TASK.md` write-back).
-- `test/client-contract.test.js` — `uiWorkspace` injection, missing service, and blocked/refined/unknown ticket grouping.
+- `test/server.test.js` —— ticket 领域错误、行规范化、会话探测（有会话和无会话两种情况）、对 `constructor` 返回 404、详情缓存合并、journal 的 20 条上限、内容为 JSON `null` 的 run 文件。
+- `test/tools.test.js` —— 用桩化的 `dsh-tools` 在假上下文上调用 `apply()`：工具注册、list、stop（paused 和 finished 两种）、archive、finish（包括 `TASK.md` 回写）。
+- `test/client-contract.test.js` —— `uiWorkspace` 注入、服务缺失，以及 blocked/refined/unknown ticket 的分组。
 
-Not covered: real browser rendering (clicking 打开会话), live `uiWorkspace` availability in Desktop, and a full `bmad-code-review` run.
+未覆盖：真实浏览器渲染（点击 打开会话）、Desktop 中 `uiWorkspace` 的实际可用性，以及完整跑一次 `bmad-code-review`。
 
-## Live acceptance (0.5.3, 2026-11-29)
+## 实机验收（0.5.3，2026-11-29）
 
-Ran through the real tools on the restarted host, project `20261129-loop-acceptance`, two tickets:
+在重启后的宿主上通过真实工具运行，项目 `20261129-loop-acceptance`，两张 ticket：
 
-| Step | Result |
+| 步骤 | 结果 |
 |---|---|
-| `bmad_task_init` + two-ticket tree | ✅ |
-| `bmad_loop_start` | ✅ returned the `subagent({cwd})` delegation for `1.1` |
-| `bmad_loop_checkpoint` with no work | ✅ rejected (`1/2 次`) |
-| work + checkpoint | ✅ orchestrator commit `ticket 1.1: Write greeting`, ticket `1.1` done, next `1.2` returned |
-| `bmad_loop_checkpoint` on `1.2` with **no work** | ❌ **accepted** — false pass |
+| `bmad_task_init` + 两张 ticket 的树 | ✅ |
+| `bmad_loop_start` | ✅ 返回了 `1.1` 的 `subagent({cwd})` 委派 |
+| 没有工作时执行 `bmad_loop_checkpoint` | ✅ 被拒绝（`1/2 次`） |
+| 工作 + checkpoint | ✅ orchestrator 提交 `ticket 1.1: Write greeting`，ticket `1.1` done，返回下一张 `1.2` |
+| **没有工作**时对 `1.2` 执行 `bmad_loop_checkpoint` | ❌ **被接受** —— 误判通过 |
 
-**Root cause:** only the first ticket recorded `baselineStatus`; later tickets stored just the head. `tickets.py mark` leaves an untracked `*-plan.md`, so the worktree was already dirty when `1.2` started and that dirt counted as evidence. Fixed in 0.5.4: `nextTicketState` records head + porcelain status + dirty for every ticket, with a unit test pinning "same dirt is not new work".
+**根因：**只有第一张 ticket 记录了 `baselineStatus`；后面的 ticket 只存了 head。`tickets.py mark` 会留下一个未跟踪的 `*-plan.md`，所以 `1.2` 开始时 worktree 已经是脏的，而这些脏改动被算作了证据。已在 0.5.4 修复：`nextTicketState` 为每张 ticket 记录 head + porcelain 状态 + dirty，并用一个单元测试锁定“同样的脏改动不算新工作”。
 
-Resume and environment-fault steps were not reached; they need one more restart to re-run.
+恢复和环境故障两个步骤没有跑到；需要再重启一次才能重跑。
 
-## Live acceptance re-run (0.5.4, passed)
+## 实机验收重跑（0.5.4，通过）
 
-Project `20261129-loop-acceptance-2`, two tickets, through the real tools:
+项目 `20261129-loop-acceptance-2`，两张 ticket，通过真实工具运行：
 
-| Step | Result |
+| 步骤 | 结果 |
 |---|---|
-| `bmad_loop_start` | ✅ delegation for `1.1` |
-| checkpoint with no work | ✅ rejected (1/2) |
-| work + checkpoint | ✅ orchestrator commit `bd332e1 ticket 1.1: Write greeting`, `1.1` done, next `1.2` |
-| checkpoint on `1.2` with **no work** | ✅ **rejected** (the 0.5.3 regression is fixed) |
-| second no-work checkpoint | ✅ paused at `2/2`, task blocked |
-| `bmad_loop_start` after pause | ✅ resumed the same run (`1/5` kept, current `1.2`) |
-| work + checkpoint | ✅ orchestrator commit `bac2e37 ticket 1.2: Write second`, run done |
-| `bmad_loop_state` | ✅ `2/5`, both tickets listed |
-| `bmad_loop_stop` on a finished run | ✅ "该 run 已 done，无需停止" |
-| panel API | ✅ `2/2 (100%)`, loop `2/5 · done` |
+| `bmad_loop_start` | ✅ `1.1` 的委派 |
+| 没有工作时执行 checkpoint | ✅ 被拒绝（1/2） |
+| 工作 + checkpoint | ✅ orchestrator 提交 `bd332e1 ticket 1.1: Write greeting`，`1.1` done，下一张 `1.2` |
+| **没有工作**时对 `1.2` 执行 checkpoint | ✅ **被拒绝**（0.5.3 的回归已修复） |
+| 第二次没有工作的 checkpoint | ✅ 在 `2/2` 处暂停，任务被阻塞 |
+| 暂停后执行 `bmad_loop_start` | ✅ 恢复了同一个 run（保留 `1/5`，当前为 `1.2`） |
+| 工作 + checkpoint | ✅ orchestrator 提交 `bac2e37 ticket 1.2: Write second`，run done |
+| `bmad_loop_state` | ✅ `2/5`，两张 ticket 都已列出 |
+| 对已结束的 run 执行 `bmad_loop_stop` | ✅ "该 run 已 done，无需停止" |
+| 面板 API | ✅ `2/2 (100%)`，loop `2/5 · done` |
 
-`git log` shows exactly two ticket commits; `run.json` records `attempts: {1.1: 1, 1.2: 2}`. Minor cosmetic: a resumed ticket's worker prompt says `风险：未标注` because the resume path carries only ref/title.
+`git log` 显示恰好两个 ticket 提交；`run.json` 记录了 `attempts: {1.1: 1, 1.2: 2}`。一个小的外观问题：恢复后的 ticket 的 worker prompt 显示 `风险：未标注`，因为恢复路径只携带 ref/title。
 
-## BMAD skill verification (2026-11-29, passed)
+## BMAD skill 验证（2026-11-29，通过）
 
-A separate project (`20261129-bmad-skill-check`) exercised the BMAD skills themselves, not just the loop:
+一个单独的项目（`20261129-bmad-skill-check`）测试了 BMAD skill 本身，而不只是 loop：
 
-| Step | Result |
+| 步骤 | 结果 |
 |---|---|
-| `render_skill.py` for `bmad-agent-po` (`--require-version 2`) | ✅ rendered Sofia's dispatch |
-| Ticket tree authored to the PO template (initiative → epic → story) | ✅ `tickets.py status` parses it; `next` returns `1.1` |
-| `render_skill.py` for `bmad-build-auto` | ✅ rendered the workflow |
-| Plan + implementation (`sum.py`, `test_sum.py`) | ✅ `python sum.py 2 3` → `5`; `python -m unittest` → 3 tests OK |
-| Board transitions | ✅ `tickets.py mark 1.1 built` → state `review`; `mark 1.1 done` → `done`; commit recorded |
-| `render_skill.py` for `bmad-code-review` | ✅ renders (full reviewer run not executed) |
-| A second story planned the same way, then built through the loop | ✅ `bmad_loop_start` picked `1.2`, `bmad_loop_checkpoint` committed `ticket 1.2: Document the sum CLI`, run done |
-| Panel | ✅ after the 60 s progress cache expired: `2/2 (100%)` |
+| 对 `bmad-agent-po` 执行 `render_skill.py`（`--require-version 2`） | ✅ 渲染出 Sofia 的分派入口 |
+| 按 PO 模板编写的 ticket 树（initiative → epic → story） | ✅ `tickets.py status` 能解析；`next` 返回 `1.1` |
+| 对 `bmad-build-auto` 执行 `render_skill.py` | ✅ 渲染出工作流 |
+| plan + 实现（`sum.py`、`test_sum.py`） | ✅ `python sum.py 2 3` → `5`；`python -m unittest` → 3 个测试 OK |
+| 看板状态流转 | ✅ `tickets.py mark 1.1 built` → 状态 `review`；`mark 1.1 done` → `done`；提交已记录 |
+| 对 `bmad-code-review` 执行 `render_skill.py` | ✅ 能渲染（未完整跑评审者） |
+| 用同样方式规划第二个 story，然后通过 loop 构建 | ✅ `bmad_loop_start` 选中 `1.2`，`bmad_loop_checkpoint` 提交了 `ticket 1.2: Document the sum CLI`，run done |
+| 面板 | ✅ 60 s 进度缓存过期后：`2/2 (100%)` |
 
-Not exercised: Sofia's interactive coaching (the tree was authored to its template rather than through the dialogue), and a full `bmad-code-review` run (it spawns reviewer subagents).
+未测试：Sofia 的交互式引导（树是按其模板直接编写的，而不是通过对话产生的），以及完整跑一次 `bmad-code-review`（它会派生评审者 subagent）。
 
-## Reproduce
+## 复现
 
 ```bash
 cd plugins/dsh-bmad-orchestrator
@@ -162,34 +188,60 @@ node --test                     # fast unit suite (no uv)
 node scripts/integration.mjs    # ~1 min, needs uv + BMAD skills installed
 ```
 
-## Fixes from the 2026-11-29 BMAD review
+## 2026-11-29 BMAD 评审带来的修复
 
-| Finding | Fix | Test |
+| 发现 | 修复 | 测试 |
 |---|---|---|
-| `tickets.py mark` refusal parsed as success | `markTicket` returns `ok:false` on a JSON `error` | integration asserts an unknown ref is refused |
-| Quoted verify commands reported exit 0 | Windows verify runs from a temp `.cmd` file and inherits the real exit code | unit test: `node -e "process.exit(3)"` → `ok:false, code:3` |
-| Zero-ticket project shown as 100 % | `summarize` treats `total === 0` as unplanned | progress unit test |
-| Checkpoint passed when git was unusable | `evidenceProblems` refuses without a repository, independent of `allowEmptyChange` | unit tests for no-git / unchanged / changed |
-| `stop` then `checkpoint` advanced the board | `runStateProblem` gates on `status === 'running'`; stop clears `current` and never re-blocks a done task | unit tests for stopped/done/running and start blocking |
-| Second `start` overwrote an active run | `startBlockedBy` refuses while a running ticket exists | unit test |
-| Integration script paused the unit suite / docs counts stale | moved to `scripts/integration.mjs`, counts refreshed | `node --test` no longer runs it |
-| Orchestrator did not own the commit | `commitTicket` commits one unit per ticket; worker is told not to commit | integration asserts the orchestrator commit |
-| A paused run was overwritten by `start` | `startDecision` resumes it in place | unit test |
-| A failed board read closed the run as done | `pickOutcome` separates read failure (pause) from empty queue (done); refine-only also pauses | unit test |
-| Environment faults charged an attempt | `isEnvFault` (126/127/`envFaultRc`) pauses without charging | unit test |
+| `tickets.py mark` 的拒绝被解析为成功 | JSON 中有 `error` 时，`markTicket` 返回 `ok:false` | 集成测试断言未知 ref 会被拒绝 |
+| 带引号的 verify 命令报告退出码 0 | Windows 上 verify 走 `cmd /d /s /c "…"` 原样传参（1.1.0 前是临时 `.cmd` 文件），并继承真实退出码 | 单元测试：`node -e "process.exit(3)"` → `ok:false, code:3` |
+| 零 ticket 项目显示为 100 % | `summarize` 把 `total === 0` 视为未规划 | 进度单元测试 |
+| git 不可用时 checkpoint 仍然通过 | 没有仓库时 `evidenceProblems` 拒绝，与 `allowEmptyChange` 无关 | 针对无 git / 未变化 / 已变化的单元测试 |
+| 先 `stop` 再 `checkpoint` 会推进看板 | `runStateProblem` 以 `status === 'running'` 作为 gate；stop 会清空 `current`，且不会把已 done 的任务重新阻塞 | 针对 stopped/done/running 和启动阻塞的单元测试 |
+| 第二次 `start` 覆盖了活跃的 run | 存在运行中的 ticket 时，`startBlockedBy` 拒绝 | 单元测试 |
+| 集成脚本让单元测试套件停顿 / 文档中的数量过期 | 移到 `scripts/integration.mjs`，数量已更新 | `node --test` 不再运行它 |
+| orchestrator 不负责提交 | `commitTicket` 每张 ticket 提交一个单元；worker 被告知不要提交 | 集成测试断言由 orchestrator 提交 |
+| 暂停的 run 被 `start` 覆盖 | `startDecision` 原地恢复它 | 单元测试 |
+| 看板读取失败时 run 被当作 done 关闭 | `pickOutcome` 把读取失败（暂停）和队列为空（done）区分开；只剩 refine 的情况也会暂停 | 单元测试 |
+| 环境故障被计为一次尝试 | `isEnvFault`（126/127/`envFaultRc`）暂停但不计尝试次数 | 单元测试 |
 
 
 
 
+<a id="end-to-end-loop-110"></a>
+## 端到端 loop（1.1.0）
 
-## End-to-end loop (0.13.0)
+`npm run test:e2e` 把插件复制到 `@deepseek-ai/dsh-tools` 的桩旁边，
+通过 `bmad_task_init` 创建一个真实项目（uv + 内置 BMAD），规划两张
+ticket，并用真实的 `tickets.py` 驱动真实的处理器：
 
-`npm run test:e2e` copies the plugin beside a stub of `@deepseek-ai/dsh-tools`,
-creates a real project through `bmad_task_init` (uv + bundled BMAD), plans two
-tickets, and drives the real handlers: `bmad_loop_start` → checkpoint without a
-review artifact (refused) → checkpoint with `docs/reviews/1.1-review.md` →
-no-work checkpoint on ticket 2 (rejected) → checkpoint with `1.2-review.md` →
-run done. It asserts two ticket commits, `run.completed.length === 2` and the
-recorded attempts. Result: **E2E LOOP PASSED**.
+- `scripts/e2e-loop.mjs`：`bmad_loop_start` → draft plan（被拒绝，原因交给
+  重试）→ 带 `lenses_ran: []` 的 built plan（作为自我评审被拒绝；
+  `tickets.py mark` 把它重新置为 `in-progress`，残留改动保留为 WIP，工作树干净）
+  → 带 `followup_review_recommended: true` 的 built plan（派出一个新的 `review ticket 1.1`
+  subagent）→ 评审后的 plan 落地；它的 `deferred:` 条目写进了 ticket 提交中的
+  `deferred-work.md`，plan 显示为 `done` → ticket 2 上没有工作的
+  checkpoint（被拒绝）→ ticket 2 落地 → run done。脚本断言：恰好
+  两个 ticket 提交且没有残留的 WIP 提交标题、trailer、评审记录，
+  以及干净的工作树。结果：**E2E LOOP PASSED**。
+- `scripts/e2e-recovery.mjs`：推迟时的回滚（尝试保留在
+  `attempt-preserve/…` 上）、下一个提交只携带它自己的工作、被改写的
+  测试脚本、暂停 → 恢复、skill 升级时保留其问题、skill 的提交
+  被 squash 并带上 trailer、深度 1 被拒绝、评审次数达到上限时带警告落地、
+  initiative 切换导致暂停、规划段（`Halt after planning.` →
+  `ready-for-dev` → `approvePlan` → 构建）、`done_checkpoint` → `approveDone`、
+  未解决的 ticket 被报告且不计尝试次数，以及不收敛时交给
+  `bmad-build` 并点名 `.patch` 文件；然后是在一次调用中同时回答 done 卡片和 plan 卡片、
+  迟到的卡片让下一个 gate 以文本形式出现、`review: required` 被读作
+  `always`、`review: off` 时 plan 不经 lens 就落地、规划段越过 halt
+  继续构建、在 epic 边界之前检查 `done_checkpoint`、回顾被拒绝的
+  epic 边界、被放弃的 epic，以及 `bmad-build-auto` 覆盖被回填并单独提交，一个停下的会话被另一个会话接手（半成品验收不计入尝试，原会话回来也不能再驱动），单个 epic 就是容器的项目（开工时自动提交规划产物、没有测试命令时写明未跑测试、在 ticket 上限处仍然先做 epic 收尾），最后把一个已有仓库原地接入（只提交 `_bmad/`，用户的改动、忽略规则和 `TASK.md` 不动，不重复登记）—— 共 24 个场景。
+  结果：**E2E RECOVERY PASSED**。
+
+`npm run test:all` 会运行语法检查、单元测试、集成测试和两套 e2e 测试。
+
+同一构建也加载到了真实的 DSH 0.2.2-rc.5 运行时中（使用它的 cordis、
+`dsh-subagent` 和 `dsh-tools`）：深度 1 时拒绝 loop，深度 2 时派发
+worker prompt，深度 1 时允许 `worker: self`，没有
+subagent 服务的宿主会跳过该检查。
 
 

@@ -1,11 +1,27 @@
 {
   "name": "dsh-bmad-orchestrator",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "description": "One local project per task, driven by bundled BMAD v7 with no external coding CLI and no separate skill install, plus a sidebar panel for every project.",
+  "author": "李行 <lihangmissu@foxmail.com>",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lihangmissu/dsh-bmad-orchestrator.git"
+  },
+  "homepage": "https://github.com/lihangmissu/dsh-bmad-orchestrator#readme",
+  "bugs": {
+    "url": "https://github.com/lihangmissu/dsh-bmad-orchestrator/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "bmad",
+    "bmad-method",
+    "agent-orchestration"
+  ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.3"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.2.0-rc.1 <0.3.0"
@@ -32,14 +48,15 @@
     "THIRD-PARTY-NOTICES.md",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
+    "docs/*.md",
     "icon.svg"
   ],
   "scripts": {
     "test": "node --test",
     "test:integration": "node scripts/integration.mjs",
-    "test:e2e": "node scripts/e2e-loop.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/store.js && node --check lib/scaffold.js && node --check lib/taskfile.js && node --check lib/progress.js && node --check lib/dshloop.js && node --check lib/server.js && node --check lib/loop.js"
+    "test:e2e": "node scripts/e2e-loop.mjs && node scripts/e2e-recovery.mjs",
+    "test:all": "npm run check && npm test && npm run test:integration && npm run test:e2e",
+    "check": "node --check index.js && node --check client.js && node --check lib/board.js && node --check lib/bundled-skills.js && node --check lib/dshloop.js && node --check lib/gate.js && node --check lib/git.js && node --check lib/handback.js && node --check lib/inbox.js && node --check lib/lease.js && node --check lib/loop.js && node --check lib/paths.js && node --check lib/progress.js && node --check lib/scaffold.js && node --check lib/server.js && node --check lib/sessions.js && node --check lib/store.js && node --check lib/taskfile.js && node --check lib/verify.js"
   },
   "dsh": {
     "bundle": {
@@ -51,14 +68,3 @@
     }
   }
 }
-
-
-
-
-
-
-
-
-
-
-

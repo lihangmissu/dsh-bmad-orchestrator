@@ -25,7 +25,8 @@ agent 的默认判断是**先直接做**；只有当任务明显是独立交付�
 2. 规划（可选）：`bmad-agent-po` 拆 initiative → epic → story
 3. 实现：`bmad-build`（有人在场）或 `bmad-build-auto`（无人值守）
 4. 多票连跑：`bmad_loop_start` → 按返回的 worker prompt 起一个 `subagent`（cwd 指到项目）→ 子 agent 完成后 `bmad_loop_checkpoint` → 下一张
-5. 收尾：`bmad_task_finish`（同时把 `TASK.md` 的状态改为 done、结果写成交付摘要）；不要的用 `bmad_task_archive` 隐藏
+5. 一个 epic 做完：loop 请求 `bmad-retrospective` 回顾并提交，然后等你通过 `bmad-agent-po` 确认关闭 epic，再继续下一个
+6. 收尾：`bmad_task_finish`（同时把 `TASK.md` 的状态改为 done、结果还是占位文字时写成交付摘要，已经写好的不动，并单独提交 TASK.md）；不要的用 `bmad_task_archive` 隐藏
 
 ## 进度在哪看
 

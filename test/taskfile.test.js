@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const { renderTaskFile, updateTaskFile } = await import('../lib/taskfile.js')
+const { renderTaskFile, resultWritten, updateTaskFile } = await import('../lib/taskfile.js')
 
 const scaffolded = [
   '# Demo task',
@@ -55,8 +55,22 @@ test('updateTaskFile returns false when TASK.md is absent', async () => {
 test('updateTaskFile writes the finished record in place', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'bmad-taskfile-'))
   await writeFile(join(dir, 'TASK.md'), scaffolded, 'utf8')
-  assert.equal(await updateTaskFile(dir, { status: 'done', summary: 'shipped' }), true)
+  assert.deepEqual(await updateTaskFile(dir, { status: 'done', summary: 'shipped' }), { keptResult: false })
   const text = await readFile(join(dir, 'TASK.md'), 'utf8')
   assert.match(text, /^- 状态：done$/m)
   assert.match(text, /## 结果\n\nshipped\n$/)
+})
+
+test('a 结果 the agent already wrote is kept; only the status changes', async () => {
+  const written = scaffolded.replace('_（完成后由执行者补充：交付物、验证方式、遗留问题）_', '**交付物**\n\n- textkit.py\n\n**遗留问题**\n\n1. F1')
+  assert.equal(resultWritten(scaffolded), false)
+  assert.equal(resultWritten(written), true)
+  const out = renderTaskFile(written, { status: 'done', summary: 'one line' })
+  assert.match(out, /^- 状态：done$/m)
+  assert.match(out, /\*\*遗留问题\*\*\n\n1\. F1\n$/)
+  assert.doesNotMatch(out, /one line/)
+
+  const dir = await mkdtemp(join(tmpdir(), 'bmad-taskfile-'))
+  await writeFile(join(dir, 'TASK.md'), written, 'utf8')
+  assert.deepEqual(await updateTaskFile(dir, { status: 'done', summary: 'one line' }), { keptResult: true })
 })

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "BMAD 任务编排",
-    "description": "每个远程任务自动建一个本地项目，用 BMAD 或 bmad-loop 推进，并在侧栏面板汇总所有项目进度。",
+    "description": "每个任务一个独立的 git 项目，自带 BMAD v7：可以自己带着 agent 做，也可以让 loop 一张张 ticket 做完，需要你拍板时弹审批卡；侧栏看板汇总所有项目进度。",
     "detail": "docs/DETAIL.md"
   }
 }

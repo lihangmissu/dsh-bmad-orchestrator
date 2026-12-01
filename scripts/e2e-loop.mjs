@@ -3,10 +3,12 @@
  *
  * Run with `node scripts/e2e-loop.mjs`. It copies the plugin beside a stub of the
  * host-only `@deepseek-ai/dsh-tools`, creates a project through `bmad_task_init`
- * (uv + bundled skills), writes a two-ticket tree, then drives
- * start → checkpoint → no-work checkpoint → work → checkpoint.
+ * (uv + bundled skills), writes a two-ticket tree, then drives the review flow:
+ * draft plan rejected → self-reviewed plan rejected and re-armed by tickets.py →
+ * follow-up review re-dispatched → ticket lands with its deferred findings →
+ * no-work checkpoint rejected → second ticket lands and the run closes.
  */
-import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -47,7 +49,6 @@ apply(ctx, {
   bmadSkillPath: join(pluginRoot, 'skills', 'bmad'),
   maxTickets: 5,
   maxAttempts: 4,
-  review: 'required',
   epicGate: false,
 })
 
@@ -56,7 +57,8 @@ const call = (name, args) => tools.get(name).execute(args, exec)
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
 
 const init = await call('bmad_task_init', { title: 'Loop e2e', brief: 'two ticket end-to-end acceptance', mode: 'loop' })
-const taskId = /t-[a-z0-9-]+/.exec(init)[0]
+const taskId = /t-[a-z0-9-]+/.exec(init)?.[0]
+if (taskId === undefined) throw new Error(`bmad_task_init failed: ${init}`)
 const task = JSON.parse(await readFile(join(home, 'orchestrator', 'tasks.json'), 'utf8')).tasks[taskId]
 assert(task !== undefined, 'task record missing')
 assert(existsSync(join(task.path, '_bmad', 'method', 'scripts', 'tickets.py')), 'BMAD was not installed')
@@ -95,28 +97,48 @@ const start = await call('bmad_loop_start', { taskId })
 assert(start.includes('subagent('), 'start did not return a delegation')
 console.log('· loop started with a delegation for ticket 1')
 
+const planText = (ticket, status, extra = []) => ['---', `ticket: ${ticket}`, `status: ${status}`, ...extra, '---', '', '# plan', ''].join('\n')
+const reviewed = (extra = []) => ['review: quick', 'lenses_ran: [adversarial, edge-cases]', ...extra]
+const finding = ['deferred:', '  - summary: >-', '      a.txt 末尾缺少', '      换行检查', '    evidence: a.txt:1']
+
 await writeFile(join(task.path, 'a.txt'), 'first\n', 'utf8')
 const plan1 = await findTicket(task.path, join(pluginRoot, 'skills'), '1.1')
 assert(plan1.ok === true, 'find 1.1 failed: ' + JSON.stringify(plan1))
-await writeFile(plan1.plan, '---\nticket: 1\nstatus: draft\n---\n\n# plan\n', 'utf8')
+await writeFile(plan1.plan, planText(1, 'draft'), 'utf8')
 const draftGate = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt' })
 assert(draftGate.includes('未通过校验'), `draft plan was accepted: ${draftGate}`)
 assert(/plan 状态是 draft/.test(draftGate), `draft gate message missing: ${draftGate}`)
-console.log('· draft plan rejected')
-await writeFile(plan1.plan, '---\nticket: 1\nstatus: built\n---\n\n# plan\n', 'utf8')
-const gate = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt' })
-assert(gate.includes('review=required'), `review gate did not fire: ${gate}`)
-console.log('· review gate refused a checkpoint without an artifact')
+assert(draftGate.includes('上一次尝试没有通过编排器验收'), `retry did not carry the failure to the worker: ${draftGate}`)
+console.log('· draft plan rejected, failure reason handed to the retry')
 
-await mkdir(join(task.path, 'docs', 'reviews'), { recursive: true })
-await writeFile(join(task.path, 'docs', 'reviews', '1.1-review.md'), [
-  '---', 'verdict: pass', 'reviewer: independent', '---', '',
-  'Ticket 1.1 review. The change adds a.txt only; no unrelated edits, no secret material, evidence matches the ticket. '.repeat(3),
-].join('\n'), 'utf8')
-const done1 = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt', reviewFile: 'docs/reviews/1.1-review.md' })
+await writeFile(join(task.path, 'a.txt'), 'first, again\n', 'utf8')
+await writeFile(plan1.plan, planText(1, 'built', ['review: quick', 'lenses_ran: []']), 'utf8')
+const selfReviewed = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt' })
+assert(selfReviewed.includes('lenses_ran 为空'), `a self-reviewed plan was accepted: ${selfReviewed}`)
+assert(selfReviewed.includes('plan 已改回 in-progress'), `the built plan was not re-armed: ${selfReviewed}`)
+assert(/^status: in-progress$/m.test(await readFile(plan1.plan, 'utf8')), 'tickets.py mark did not write in-progress')
+assert(git('status', '--porcelain').stdout.trim() === '', 'the retry did not start from a clean tree')
+console.log('· self-reviewed plan rejected, re-armed to in-progress by tickets.py, leftovers kept as WIP')
+
+await writeFile(join(task.path, 'a.txt'), 'first, reviewed\n', 'utf8')
+await writeFile(plan1.plan, planText(1, 'built', reviewed(['followup_review_recommended: true', ...finding])), 'utf8')
+git('add', '-A'); git('commit', '-q', '-m', 'feat: write a.txt')
+const followup = await call('bmad_loop_checkpoint', { taskId, summary: 'add a.txt' })
+assert(followup.includes('"review ticket 1.1"') && followup.includes('第 1 轮'), `follow-up review was not dispatched: ${followup}`)
+assert(readRun(task.path).completed.length === 0, 'the ticket landed before its follow-up review')
+console.log('· skill recommended a follow-up review, a fresh reviewer was dispatched')
+
+await writeFile(plan1.plan, planText(1, 'built', reviewed(['followup_review_recommended: false', ...finding])), 'utf8')
+const done1 = await call('bmad_loop_checkpoint', { taskId, summary: 'review a.txt' })
 assert(done1.includes('已完成并通过校验'), `checkpoint 1 failed: ${done1}`)
+assert(done1.includes('1 条遗留问题已记入'), `deferred findings were not harvested: ${done1}`)
 assert(done1.includes('subagent('), 'checkpoint did not hand out ticket 2')
-console.log('· ticket 1 committed with a review artifact, ticket 2 delegated')
+const ticket1Files = git('show', '--name-only', '--format=', 'HEAD').stdout
+assert(ticket1Files.includes('deferred-work.md') && ticket1Files.includes('a.txt'), `ticket 1 commit did not carry its ledger:\n${ticket1Files}`)
+const ledger = await readFile(join(out, 'deferred-work.md'), 'utf8')
+assert(ledger.includes('summary: a.txt 末尾缺少 换行检查') && !ledger.includes('\uFFFD'), `ledger entry malformed:\n${ledger}`)
+assert(/^status: done$/m.test(await readFile(plan1.plan, 'utf8')), 'ticket 1 plan was not marked done')
+console.log('· ticket 1 landed after review, deferred finding carried into deferred-work.md, ticket 2 delegated')
 
 const rejected = await call('bmad_loop_checkpoint', { taskId, summary: 'nothing' })
 assert(rejected.includes('未通过校验'), `no-work checkpoint was not rejected: ${rejected}`)
@@ -125,31 +147,29 @@ console.log('· no-work checkpoint rejected')
 await writeFile(join(task.path, 'b.txt'), 'second\n', 'utf8')
 const plan2 = await findTicket(task.path, join(pluginRoot, 'skills'), '1.2')
 assert(plan2.ok === true, 'find 1.2 failed: ' + JSON.stringify(plan2))
-await writeFile(plan2.plan, '---\nticket: 2\nstatus: built\n---\n\n# plan\n', 'utf8')
-const gate2 = await call('bmad_loop_checkpoint', { taskId, summary: 'add b.txt' })
-assert(gate2.includes('review=required'), `review gate did not fire for ticket 2: ${gate2}`)
-await writeFile(join(task.path, 'docs', 'reviews', '1.2-review.md'), [
-  '---', 'verdict: pass', 'reviewer: independent', '---', '',
-  'Ticket 1.2 review. Only b.txt was added; the diff is small, tests were not required, and no generated files leaked. '.repeat(3),
-].join('\n'), 'utf8')
-const done2 = await call('bmad_loop_checkpoint', { taskId, summary: 'add b.txt', reviewFile: 'docs/reviews/1.2-review.md' })
+await writeFile(plan2.plan, planText(2, 'built', ['review: quick', 'lenses_ran: [adversarial]']), 'utf8')
+const done2 = await call('bmad_loop_checkpoint', { taskId, summary: 'add b.txt' })
 assert(done2.includes('已完成并通过校验'), `checkpoint 2 failed: ${done2}`)
 assert(done2.includes('done') || done2.includes('没有可开工'), 'run did not close')
+assert(/交接：\n- 完成：1\.1 .* · 评审 quick · 遗留 1 条\n- 完成：1\.2 /.test(done2), `run end did not hand back each ticket: ${done2}`)
 
 const run = readRun(task.path)
 assert(run.status === 'done', `run not done: ${run.status}`)
 assert(run.completed.length === 2, `expected 2 completed, got ${run.completed.length}`)
 assert(Array.isArray(run.completed[0].verify) && run.completed[0].verify[0].includes('npm test'), 'auto-verify command was not recorded')
 assert(typeof run.completed[0].commit === 'string' && run.completed[0].commit.length > 0, 'commit sha was not recorded')
-assert(run.attempts['1.2'] === 2, `expected no-work plus review-miss attempts, got ${JSON.stringify(run.attempts)}`)
-const log = git('log', '--oneline').stdout
-assert((log.match(/ticket 1\./g) ?? []).length === 2, 'expected two ticket commits')
+assert(run.completed[0].review?.followupCycles === 1 && run.completed[0].review?.lenses?.length === 2, `review record wrong: ${JSON.stringify(run.completed[0].review)}`)
+assert(run.completed[0].deferredHarvested === 1, 'harvest count not recorded')
+assert(run.attempts['1.2'] === 1, `expected one no-work attempt on 1.2, got ${JSON.stringify(run.attempts)}`)
+const subjects = git('log', '--format=%s').stdout
+assert((subjects.match(/ticket 1\./g) ?? []).length === 2, `expected exactly two ticket commits (WIP folded in):\n${subjects}`)
+assert(!/^wip:/m.test(subjects), `a WIP commit survived the squash:\n${subjects}`)
 const bodies = git('log', '--format=%B').stdout
 assert(bodies.includes('Bmad-Ticket: 1.1'), 'ticket commit trailer missing')
-assert(/^Bmad-Plan: _bmad-output[\\/]/m.test(bodies), `Bmad-Plan trailer missing or not project-relative:\n${bodies}`)
+assert(/^Bmad-Plan: _bmad-output\/[^\\\n]+$/m.test(bodies), `Bmad-Plan trailer missing or not project-relative:\n${bodies}`)
 assert(git('status', '--porcelain').stdout.trim() === '', 'worktree left dirty after the run')
-console.log('· ticket 2 committed, run done, two ticket commits, attempts recorded, worktree clean')
+console.log('· ticket 2 committed, run done, two ticket commits, review and harvest recorded, worktree clean')
+// A failed run keeps its folders for inspection; a passing one removes them.
+await rm(sandbox, { recursive: true, force: true })
+await rm(home, { recursive: true, force: true })
 console.log('\nE2E LOOP PASSED')
-
-
-
