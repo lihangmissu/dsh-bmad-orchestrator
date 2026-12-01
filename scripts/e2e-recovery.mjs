@@ -12,6 +12,8 @@
  *  - a host subagent depth below 2 refuses a subagent loop;
  *  - follow-up reviews stop at maxReviewCycles and land with a warning;
  *  - switching active_initiative mid-run pauses instead of moving trees;
+ *  - a new project ignores a BMAD workspace above it (7.1 `core.standalone`); a repository that
+ *    inherits its output folder from one is refused before a run is created;
  *  - an unrefined plan_checkpoint ticket is planned first and waits for approval;
  *  - the first ready ticket decides: a refined plan_checkpoint ticket holds the run, a hitl
  *    ticket is skipped with a note and waited on once it is the only one left;
@@ -265,6 +267,36 @@ async function plannedProject(title, config, { subagents, agents, oneEntry = [],
   const refused = await call('bmad_loop_start', { taskId })
   assert(refused.includes('initiative-r'), `start resumed on another initiative: ${refused}`)
   console.log('· active_initiative switch mid-run paused and refused to resume elsewhere')
+}
+
+{
+  // BMAD 7.1: a repository can inherit config from a workspace `_bmad/` (here linked with
+  // `git config bmad.workspace`). A new project opts out with `core.standalone`; without it the
+  // output folder would resolve outside the repository, so the loop refuses before creating a run.
+  const { call, taskId, dir, git } = await plannedProject('Shared workspace', { autoVerify: false })
+  const flag = join(dir, '_bmad', 'custom', 'config.toml')
+  const team = join(dir, '_bmad', 'config.toml')
+  const [flagText, teamText] = [await readFile(flag, 'utf8'), await readFile(team, 'utf8')]
+  assert(/^standalone = true$/m.test(flagText), `a new project was not created standalone: ${flagText}`)
+  assert(/^output_folder = /m.test(teamText), `a new project has no output folder of its own: ${teamText}`)
+  const workspace = join(sandbox, 'workspace')
+  await mkdir(join(workspace, '_bmad'), { recursive: true })
+  await writeFile(join(workspace, '_bmad', 'config.toml'), '[core]\nproject_name = "workspace"\noutput_folder = "{project-root}/_bmad-output"\n', 'utf8')
+  git('config', 'bmad.workspace', workspace.replace(/\\/g, '/'))
+  git('add', '-A'); git('commit', '-q', '-m', 'plan')
+  const own = await call('bmad_loop_start', { taskId })
+  assert(own.includes('subagent(') && readRun(dir).current?.ref === '1.1', `a standalone project was held up by a linked workspace: ${own}`)
+  await call('bmad_loop_stop', { taskId })
+
+  await rm(flag)
+  await writeFile(team, teamText.replace(/^output_folder = .*\r?\n/m, ''), 'utf8')
+  git('add', '-A'); git('commit', '-q', '-m', 'inherit the workspace')
+  const before = JSON.stringify(readRun(dir))
+  const shared = await call('bmad_loop_start', { taskId })
+  assert(shared.includes('共享工作区') && shared.includes('core.output_folder') && shared.includes('standalone = true') && !shared.includes('subagent('),
+    `a repository inheriting its output folder from a workspace was not refused: ${shared}`)
+  assert(JSON.stringify(readRun(dir)) === before, 'the refused start changed the run')
+  console.log('· a new project is standalone; one that inherits a workspace output folder is refused with the way out')
 }
 
 {

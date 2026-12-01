@@ -66,6 +66,9 @@ agent 会用 `bmad_task_list` 找到这个项目，不会再建一个：
 - loop 不改写已经推送的提交；开跑前工作区要干净（`git stash` 就行）。
 - 要求是 git 仓库的根目录，并且至少有一次提交。不满足时什么都不改，直接告诉你差什么
   （插件不替你 `git init` 再做第一次提交，免得把 `.env` 之类的文件提交进去）。
+- 仓库要用自己的 BMAD 配置。BMAD 7.1 起，仓库可以继承上层目录里的共享 `_bmad/`（多仓库工作区）；
+  这样 ticket 会写到仓库外面，loop 管不了。遇到这种仓库会直接告诉你，在它的 `_bmad/custom/config.toml` 的
+  `[core]` 里写 `standalone = true` 就能接。新建的项目自带这一行。
 - 接好之后照 BMAD 的方式来：先用 `bmad-project-context` 让 agent 读懂仓库约定（它会先给你看，确认后才写 `AGENTS.md`），
   再请 Sofia 拆 ticket，她会先读相关代码；一处符合现有写法的小改，直接 `bmad-build`。
 - 不想用了：在看板里归档它；要从仓库里拿掉 BMAD，revert 那个 `chore(bmad): install BMAD v7` 提交即可。
@@ -152,7 +155,7 @@ plan 里的遗留问题（`deferred:`）记进 initiative 的 `deferred-work.md`
 index.js            DSH 工具、配置、路由注册
 client.js           侧栏看板
 lib/                项目登记、脚手架、loop、看板服务、会话、自带 skill
-skills/             自带的 26 个 BMAD v7 skill（MIT）
+skills/             自带的 26 个 BMAD skill（7.1.0，MIT）
 docs/               文档
 scripts/            集成和端到端测试（只在仓库里）
 ```

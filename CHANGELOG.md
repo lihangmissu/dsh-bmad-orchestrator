@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.2.0 — 自带的 BMAD 升到 7.1.0
+
+- **`skills/` 换成上游 BMAD-METHOD v7.1.0**（26 个 skill，原样复制，和 7.0.0 时一样没有本地改动）。7.1.0 主要是配置层的变化：`_bmad/` 统一放在项目里（去掉了 `~/.bmad/`）、支持 git worktree、多仓库共享工作区、跨 skill 的规则文件 `_bmad/custom/rules.toml`、模块默认值自动写进 `_bmad/config.toml`。ticket 树、`tickets.py` 的命令和输出、`bmad-build-auto` 的流程、无人值守指南都没变，loop 的行为不用改。
+- **新建的项目不继承上层的 BMAD 工作区。** 7.1 起，上层目录里只要有 `_bmad/`（或仓库设了 `git config bmad.workspace`），仓库就会继承它的配置，setup 也不再给仓库写自己的 `output_folder`——ticket 会写到上层目录，在项目的 git 仓库之外。插件建的项目是「一个任务一个仓库」，所以在 setup 之前写好 `_bmad/custom/config.toml`（`[core] standalone = true`，BMAD 自己提供的开关）。
+- **继承了工作区的仓库会被明确拦下。** 接入的仓库要不要共用工作区由用户决定，插件不替他改：`core.output_folder` 或 `core.active_initiative` 来自上层时，`bmad_task_adopt` 拒绝接入（刚装的 `_bmad/` 删掉，仓库保持原样），`bmad_loop_start` 在认领 run 之前拒绝，都说明原因和解法。不拦的话，得到的是一句看不懂的「active initiative folder not found」，指向仓库外的目录。
+- **已有项目：** 7.0.0 装的 `_bmad/` 配 7.1.0 的 skill 可以直接跑（渲染协议版本没变，实测过）。插件不会自己去重装已有项目的 `_bmad/`；想把里面的脚本也升到 7.1.0，在项目里跑一次 `bmad setup`（`bmad` skill 发现脚本旧了会主动提）。1.2.0 之前建的项目没有 `standalone` 这一行，只有上层目录真的出现 `_bmad/` 时才会被拦下，按提示加上即可。
+- `bmad_task_init` 返回的 `bmadInstalled` 现在按 setup 是否成功算，不再看 `_bmad/` 目录在不在。
+- 255 个单元测试（新增两个），`scripts/e2e-recovery.mjs` 27 个场景（新增一个）。去掉 `standalone` 或去掉拦截，新测试都会失败。
+
 ## 1.1.1 — 开工顺序按 BMAD 的无人值守指南
 
 拿 README 和 `docs/` 逐条对照 BMAD v7 自带的无人值守指南（`bmad-agent-dev`）和 bmad-loop 的 ticket 树指南，找到一处行为不一致和几处文档错误。

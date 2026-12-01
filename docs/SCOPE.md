@@ -5,6 +5,7 @@
 ## 做什么
 
 - 一个任务对应一个 git 项目，自带 BMAD v7；也可以把用户已有的 git 仓库原地接入（`bmad_task_adopt`）。
+- 自带的 BMAD 是 7.1.0。新建的项目不继承上层目录的 BMAD 共享工作区（`core.standalone`）；接入的仓库继承了就先说明，不替用户改。
 - 换个会话接着做已有项目；同一个 run 不会被两个会话同时推进。
 - 两种用法：交互式的 `bmad`，无人值守的 `loop`。
 - 确定性的 checkpoint：工作区有变化、验证命令通过（配置的或自动识别的）、plan 状态是
@@ -15,7 +16,7 @@
   再由用户通过 `bmad-agent-po` 关闭）、固定 initiative、跑完的交接报告。
 - plan 里的 `deferred:` 记进 initiative 的 `deferred-work.md`。
 - 跨进程的项目锁、只监听本机的看板接口、看板里的项目 / ticket / run 详情、关联历史会话。
-- 253 个单元 / 契约 / 工具测试、对真实 BMAD 的集成测试和端到端 loop 测试
+- 255 个单元 / 契约 / 工具测试、对真实 BMAD 的集成测试和端到端 loop 测试
   （`npm run test:all`）。
 
 ## 不做（已决定，不是待办）

@@ -127,9 +127,11 @@ bmad_task_adopt
   → 是 projectsRoot 本身，或和已有项目嵌套？   拒绝
   → 不是 git 仓库 / 不是仓库根目录 / 没有提交？ 拒绝，说明差什么；什么都不写
   → 正在 merge / rebase / cherry-pick / revert / bisect，或 HEAD 游离？  拒绝
+  → 已有 _bmad/，但配置继承自上层共享工作区？   拒绝，说明怎么设 standalone；什么都不写
   → bmad setup（不管有没有 _bmad/ 都跑）        BMAD 自己判断：created 新装 / repaired 补齐 / current 已是最新
                                                 custom/ 里的定制不动
                                                 失败 → 原来没有 _bmad/ 就删掉装了一半的，不登记
+  → 新装的 _bmad/ 继承了上层共享工作区？        拒绝，删掉刚装的 _bmad/，仓库保持原样
   → 只提交 _bmad/                               chore(bmad): install BMAD v7 或 update BMAD v7 setup
                                                 没变化就不提交；被忽略时说出是哪条规则（文件:行:模式）
                                                 提交失败 → 撤销暂存，_bmad/ 不留在用户的暂存区里
@@ -257,6 +259,7 @@ bmad_task_adopt
 
 - ticket 由编排器在验收后标成 `done`；`bmad-build-auto` 自己只做到 `built`。这符合 BMAD v7 的规定：只有人或编排器能关闭 ticket。
 - 新项目会得到 `_bmad/custom/bmad-build-auto.toml`，里面是 `review = "auto"`（BMAD 自己的默认是 `quick`）：技能给 `oneshot` 改动跑 quick 镜头，给 `full` 改动跑 thorough 镜头。没有这个文件的项目，下一次 `bmad_loop_start` 时补上，git 跟踪它的话单独提交。这个文件属于 BMAD 的定制层；已有的文件插件从不改写。
+- 项目要用自己的 BMAD 配置。BMAD 7.1 起，上层目录里的 `_bmad/`、或 `git config bmad.workspace` 指向的工作区，会被仓库继承（多仓库共用一套配置和产出目录）。新建的项目带着 `_bmad/custom/config.toml`（`[core] standalone = true`，BMAD 自己的开关），不受影响。接入的仓库要不要共用工作区是用户的事，插件不替他改：`core.output_folder` 或 `core.active_initiative` 来自上层时，`bmad_task_adopt` 和 `bmad_loop_start` 拒绝并说明原因——ticket 树在仓库外面，loop 没法校验和提交，看板也读不到。判断方法是问 BMAD 两次（`resolve_config.py` 带和不带 `--no-workspace`），不在插件里重写它的查找规则。1.2.0 之前建的项目没有这一行，上层真的出现 `_bmad/` 时才会被拦下，按提示加上即可。
 - `approvePlan` / `approveDone` 只能由用户决定，这一点靠提示词约束，不是强制：工具分辨不出是谁决定传这个参数的。只有审批卡这条路径能保证是人在回答。
 - ticket 落地会改写**本地**历史：基线以来技能的提交和 WIP 提交合成一个提交，原来的 commit id 都会变（ticket 总结里引用的 id 会改写成新的那个）。作者是仓库身份加 `(BMAD)`，没配身份时是 `BMAD Loop <bmad-loop@local>`。**已推送的提交从不改写**：基线以来有任何一个提交在远端分支上，就不合并、不 amend，原样保留，在上面加一个带 `Bmad-Ticket` 的 ticket 提交；失败尝试要回滚时也不 reset，run 暂停等人处理。git 答不上来时按「已推送」处理。
 - 深度预检相信宿主：没有 subagent 服务，或 `resolveMaxDepth()` 没返回值、抛异常时，跳过检查；subagent 工具自己配置里显式写的 `maxDepth` 优先于宿主设置。如果深度实际是 1，`bmad-build-auto` 开不了评审 subagent 就会 HALT，worker 报告这个 HALT，而不是交回一张做完的 ticket。

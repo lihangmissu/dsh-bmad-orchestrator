@@ -4,7 +4,7 @@
 
 The skill tree under [`skills/`](skills) is copied from the
 [BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD) project
-(version 7.0.0) and is redistributed under its MIT license:
+(version 7.1.0) and is redistributed under its MIT license:
 
 ```
 MIT License

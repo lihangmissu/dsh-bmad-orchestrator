@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { existsSync, readFileSync } from 'node:fs'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { getTask, listTasks, patchTask, putTask } from './lib/store.js'
-import { adoptProject, isInside, repositoryProblem, samePath, scaffoldProject, slugify, projectEntries, commitBaseline, writeBuildAutoOverride } from './lib/scaffold.js'
+import { adoptProject, isInside, repositoryProblem, samePath, scaffoldProject, slugify, projectEntries, commitBaseline, workspaceProblem, writeBuildAutoOverride } from './lib/scaffold.js'
 import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { firstLine, projectProgress } from './lib/progress.js'
@@ -741,6 +741,10 @@ export function apply(ctx, rawConfig) {
       const release = acquireProject(task.path)
       if (release === undefined) return '该项目已有一次 loop 切换在进行，请稍后再试。'
       try {
+        // BMAD 7.1: a workspace above the repository would move the ticket tree out of it.
+        // Asked before the run is claimed, so a refusal changes nothing.
+        const shared = await workspaceProblem(task.path)
+        if (shared !== undefined) return shared
         const existing = readRun(task.path)
         const claim = runIsLive(existing) ? await claimRun(task, existing, exec, { force: args.takeover === true }) : { ok: true }
         if (!claim.ok) return claim.message

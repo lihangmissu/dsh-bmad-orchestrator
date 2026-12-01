@@ -40,7 +40,7 @@ import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { adoptProject, commitBaseline, isInside, repositoryProblem, samePath } from '../lib/scaffold.js'
+import { adoptProject, commitBaseline, isInside, repositoryProblem, samePath, workspaceProblem } from '../lib/scaffold.js'
 
 const gitIn = (dir) => (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@local', ...args], { cwd: dir, encoding: 'utf8' })
 
@@ -103,6 +103,7 @@ test('a scaffolded project commits _bmad/ like BMAD intends, and the tree is cle
   const tracked = git('ls-files').stdout.split('\n')
   assert.ok(tracked.includes('_bmad/config.toml'), 'the team config is not committed')
   assert.ok(tracked.includes('_bmad/custom/bmad-build-auto.toml'), 'the review override is not committed')
+  assert.ok(tracked.includes('_bmad/custom/config.toml'), 'the standalone switch is not committed')
   assert.ok(!tracked.some((path) => path.endsWith('.user.toml') || path.startsWith('_bmad/render/') && !path.endsWith('.gitignore')), 'personal or rendered files were committed')
   assert.ok(!existsSync(join(result.dir, '.bmad-answers.toml')), 'the setup answers file was left in the project')
   assert.equal(git('status', '--porcelain').stdout.trim(), '')
@@ -156,6 +157,44 @@ test('a commit refused by a hook leaves the repository as it was', { timeout: 24
   assert.ok(!existsSync(join(root, '_bmad')), 'the fresh install is removed again')
   assert.equal(git('status', '--porcelain', '--untracked-files=no').stdout.trim(), '', 'nothing is left staged')
   assert.equal(git('log', '--format=%s').stdout.trim(), 'theirs')
+})
+
+test('under a BMAD workspace: a new project keeps to itself, an adopted repository must opt out first', { timeout: 480_000 }, async () => {
+  // BMAD 7.1 lets a repository inherit config from a `_bmad/` in any parent folder.
+  const root = await mkdtemp(join(tmpdir(), 'bmad-workspace-'))
+  const workspace = await scaffoldProject({ projectsRoot: root, title: 'Workspace', brief: 'b', mode: 'bmad', slug: 'workspace', bmadSkillPath: BMAD_SKILL })
+  assert.equal(workspace.bmadInstalled, true, workspace.warnings?.join('; '))
+
+  const created = await scaffoldProject({ projectsRoot: workspace.dir, title: 'Inside', brief: 'b', mode: 'bmad', slug: 'inside', bmadSkillPath: BMAD_SKILL })
+  assert.equal(created.bmadInstalled, true, created.warnings?.join('; '))
+  assert.match(await readFile(join(created.dir, '_bmad', 'custom', 'config.toml'), 'utf8'), /^standalone = true$/m)
+  assert.match(await readFile(join(created.dir, '_bmad', 'config.toml'), 'utf8'), /^output_folder = /m, 'setup left the output folder to the workspace')
+  assert.equal(await workspaceProblem(created.dir), undefined)
+
+  const repo = join(workspace.dir, 'theirs')
+  await mkdir(repo)
+  const git = gitIn(repo)
+  git('init', '-q')
+  git('config', 'user.name', 'Ada'); git('config', 'user.email', 'ada@example.com')
+  await writeFile(join(repo, 'app.txt'), 'v1\n', 'utf8')
+  git('add', 'app.txt'); git('commit', '-q', '-m', 'theirs')
+  const refused = await adoptProject({ dir: repo, bmadSkillPath: BMAD_SKILL })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /共享工作区/)
+  assert.match(refused.error, /core\.output_folder/)
+  assert.match(refused.error, /standalone = true/)
+  assert.ok(!existsSync(join(repo, '_bmad')), 'the fresh install is removed again')
+  assert.equal(git('log', '--format=%s').stdout.trim(), 'theirs')
+
+  await mkdir(join(repo, '_bmad', 'custom'), { recursive: true })
+  await writeFile(join(repo, '_bmad', 'custom', 'config.toml'), '[core]\nstandalone = true\n', 'utf8')
+  const adopted = await adoptProject({ dir: repo, bmadSkillPath: BMAD_SKILL })
+  assert.equal(adopted.ok, true, adopted.error)
+  assert.equal(await workspaceProblem(repo), undefined)
+})
+
+test('a folder without a BMAD install has no workspace problem', async () => {
+  assert.equal(await workspaceProblem(await mkdtemp(join(tmpdir(), 'bmad-no-install-'))), undefined)
 })
 
 test('a repository mid-merge or on a detached HEAD is not adopted', async () => {
