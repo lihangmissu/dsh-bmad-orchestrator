@@ -18,6 +18,19 @@ test('the published manifest can be packed and carries the bundled skills', asyn
   }
 })
 
+test('the declared DSH range is the one the README states, written so prereleases resolve the same everywhere', async () => {
+  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+  const stated = /版本 `>=(\S+) <(\S+)`/.exec(await readFile(join(root, 'README.md'), 'utf8'))
+  assert.ok(stated, 'the README no longer states the supported DSH versions')
+  // The floor is the prerelease itself and the ceiling ends in `-0`: DSH and pnpm compare with
+  // prereleases included (where `<0.3.0` admits 0.3.0-rc.1), npm compares without them (where a
+  // floor on another patch version shuts 0.2.2-rc.5 out). Written this way both agree.
+  assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], `>=${stated[1]} <${stated[2]}-0`)
+  assert.match(stated[1], /^\d+\.\d+\.\d+(-[\w.]+)?$/)
+  assert.equal(manifest.peerDependenciesMeta['@deepseek-ai/dsh-tools'].optional, true)
+  assert.equal(manifest.dependencies, undefined, 'host packages belong in peerDependencies')
+})
+
 test('the shipped patch no longer contains a personal path', async () => {
   const patch = await readFile(join(root, 'cordis.patch.yml'), 'utf8')
   assert.doesNotMatch(patch, /[A-Za-z]:\\/)

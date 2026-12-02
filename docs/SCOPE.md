@@ -16,7 +16,7 @@
   再由用户通过 `bmad-agent-po` 关闭）、固定 initiative、跑完的交接报告。
 - plan 里的 `deferred:` 记进 initiative 的 `deferred-work.md`。
 - 跨进程的项目锁、只监听本机的看板接口、看板里的项目 / ticket / run 详情、关联历史会话。
-- 260 个单元 / 契约 / 工具测试、对真实 BMAD 的集成测试和端到端 loop 测试
+- 261 个单元 / 契约 / 工具测试、对真实 BMAD 的集成测试和端到端 loop 测试
   （`npm run test:all`）。
 
 ## 不做（已决定，不是待办）
