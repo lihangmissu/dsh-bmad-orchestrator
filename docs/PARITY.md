@@ -87,7 +87,7 @@ run 里会停下来等人、或会拒绝落地的地方，全部来自 BMAD 或 
 | 组合 | 结果 |
 |---|---|
 | 本插件 + BMAD **7.0.0** + DSH 0.2.2-rc.5 | ✅ `tickets.py next/status/mark` 全跑通（单元 + 集成 + 真实项目） |
-| 本插件 1.2.0 + BMAD **7.1.0**（2026-12-01） | ✅ 单元、集成、端到端测试全部通过，都跑在真实的 7.1.0 `setup.py` / `tickets.py` 上；真实 DSH 窗口里的 run 还没在 7.1.0 上跑过 |
+| 本插件 1.2.0 / 1.3.0 + BMAD **7.1.0**（2026-12-02） | ✅ 单元、集成、端到端测试全部通过，都跑在真实的 7.1.0 `setup.py` / `tickets.py` 上；真实 DSH 窗口里在 7.1.0 上跑完了一个 epic 的 3 张 ticket，到 epic 边界、回顾已提交（关闭 epic 那一步还没走） |
 | `bmad-loop` 0.13.2 + BMAD **7.0.0** 项目 | ⚠️ `validate` 识别出 `BMAD v7 config OK: initiative initiative-live`；但 bmad-loop 仓库最后提交是 2026-11-17，早于 v7.0.0 发布（2026-11-29），**没有针对 final 的版本**，完整 run 未验证；Windows 原生还需 psmux |
 | 本插件是否需要 bmad-loop | ❌ 不依赖。只依赖 `_bmad` 与 `bmod-method/scripts/tickets.py` |
 

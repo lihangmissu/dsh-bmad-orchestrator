@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import {
   acquireProject, activeInitiative, approvalKind, blockedReasonOf, bmadVersion, frontmatterOf, frontmatterStatus, classifyTicketList, commitBoardChange, commitRetrospective, commitTicket, commitWip, epicNeedsClosure, epicStatus, escalationAdvice, evidenceProblems, pathDirty, gitState, harvestDeferred, initiativeProblem, isEnvFault, lensesProblem, needsApproval, needsPlanningLeg, planStatusProblem, preserveAndRollback, readPlanFields, reviewDecision, reviewMode, skillBlockedReason, resumeEmptyAction, nextTicketState, pickOutcome, readRun, renderDelegation, retargetCommits, unresolvedRunResult,
   renderTicketPrompt, renderWorkerPrompt, resumeTicketProblem, reviewDepthProblem, runStateProblem, runVerify, startBlockedBy, startDecision,
-  startDirtyProblem, stateDir, workChanged, writeRun, dirtyPaths, onlyPlanningOutput, epicRows,
+  startDirtyProblem, stateDir, workChanged, writeRun, dirtyPaths, onlyPlanningOutput, epicRows, openTickets,
 } from '../lib/dshloop.js'
 
 process.env.DSH_HOME = await mkdtemp(join(tmpdir(), 'bmad-hub-loop-home-'))
@@ -763,4 +763,14 @@ test('nextTicketState keeps ticket risk so retry and follow-up prompts do not lo
   assert.equal(withRisk.risk, 'medium')
   const withoutRisk = nextTicketState({ head: 'abc', status: '', dirty: false }, '1.2', 'Sub', 'epic-a')
   assert.equal('risk' in withoutRisk, false)
+})
+
+test('open tickets are the ones a run would still build: everything not done or dropped', () => {
+  const board = { tickets: [
+    { ref: '1.1', state: 'done' }, { ref: '1.2', state: 'review' }, { ref: '1.3', state: 'backlog' },
+    { ref: '1.4', state: 'dropped' }, { ref: '1.5', state: 'blocked' }, { state: 'backlog' },
+  ] }
+  assert.deepEqual(openTickets(board).map((ticket) => ticket.ref), ['1.2', '1.3', '1.5'])
+  assert.deepEqual(openTickets({ tickets: 'nope' }), [])
+  assert.deepEqual(openTickets(undefined), [])
 })

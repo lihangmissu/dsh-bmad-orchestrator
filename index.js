@@ -15,13 +15,13 @@ import { updateTaskFile } from './lib/taskfile.js'
 import { environment } from './lib/loop.js'
 import { firstLine, projectProgress } from './lib/progress.js'
 import {
-  acquireProject, activeInitiative, amendTicketCommit, bmadVersion, commitBoardChange, commitPath, commitRetrospective, commitTicket, commitWip, epicNeedsClosure, epicRows, epicStatus, onlyPlanningOutput, escalationAdvice, pathDirty, needsPlanningLeg, planStatusOf, retargetCommits, unresolvedRunResult, preserveAndRollback, findTicket, harvestDeferred, initiativeProblem, lensesProblem, planStatusProblem, readPlanFields, reviewDecision, skillBlockedReason, statusTickets, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, resumeEmptyAction, nextTicketState, pickOutcome, readRun,
+  acquireProject, activeInitiative, amendTicketCommit, bmadVersion, commitBoardChange, commitPath, commitRetrospective, commitTicket, commitWip, epicNeedsClosure, epicRows, epicStatus, onlyPlanningOutput, escalationAdvice, pathDirty, needsPlanningLeg, openTickets, planStatusOf, retargetCommits, unresolvedRunResult, preserveAndRollback, findTicket, harvestDeferred, initiativeProblem, lensesProblem, planStatusProblem, readPlanFields, reviewDecision, skillBlockedReason, statusTickets, evidenceProblems, gitState, isEnvFault, markTicket, approvalKind, nextTickets, resumeEmptyAction, nextTicketState, pickOutcome, readRun,
   renderDelegation, resumeTicketProblem, reviewDepthProblem, reviewMode, runStateProblem, runVerify, startBlockedBy, startDecision, startDirtyProblem, writeRun,
 } from './lib/dshloop.js'
 import { registerOverview } from './lib/server.js'
 import { anySubagentRunning, claimDecision, ownerLiveness, runOwner } from './lib/lease.js'
 import { handBackReport } from './lib/handback.js'
-import { approvedMessage, expiredMessage, gateContext, gateDecision, gateQuestion, heldMessage, retrospectivePath, retrospectiveVerdict } from './lib/gate.js'
+import { approvedMessage, expiredMessage, gateContext, gateDecision, gateQuestion, heldMessage, BMAD_MODE_RULES, loopConsentMessage, loopConsentQuestion, retrospectivePath, retrospectiveVerdict } from './lib/gate.js'
 import { detectVerifyCommands, verifyCommandLines, verifySnapshot, verifyTampered } from './lib/verify.js'
 import { resolveSkillsRoot } from './lib/paths.js'
 import { BUNDLED_SKILLS_DIR, registerBundledSkills } from './lib/bundled-skills.js'
@@ -56,7 +56,7 @@ const INTAKE_POLICY = [
   'When the user refers to a project that already exists (by name, or "继续做 X", "给 X 加个…"), find it with bmad_task_list, read it with bmad_task_get and continue there; never create a second project for it. New work for it goes to bmad-agent-po, which adds it to that project\'s ticket tree.',
   'A repository the user already has that is not in bmad_task_list is brought under BMAD in place with bmad_task_adopt when the user asks for BMAD on it (e.g. "把 D:\\code\\shop 接进 BMAD"); never copy it into a new project. Without such a request, work in it as usual.',
   'When unsure, ask once in the user\'s language whether to create a standalone BMAD project; do not keep pushing.',
-  'Inside a project: bmad-agent-po splits the work into tickets, then bmad-build / bmad-build-auto builds them. Unattended runs use bmad_loop_start + bmad_loop_checkpoint; each ticket goes to a subagent and the parent session keeps only summaries.',
+  'Inside a project: bmad-agent-po splits the work into tickets. A project has a mode. In bmad mode (the default) the user is present and decides each step: tell them the tickets and stop until they say to start; then run bmad-build in this session, one ticket at a time, so the user approves its plan and sees its result. Never hand a whole ticket to a subagent in bmad mode: a subagent cannot ask the user, which makes the build unattended (bmad-build launching its own implementation and review subagents is fine). In loop mode the user asked for an unattended run: bmad_loop_start + bmad_loop_checkpoint build every ticket, each in a subagent, and the parent session keeps only summaries. bmad_loop_start on a bmad-mode project asks the user first; never answer for them.',
 ].join('\n')
 
 function resolveConfig(config) {
@@ -245,7 +245,7 @@ export function apply(ctx, rawConfig) {
     parameters: {
       title: { type: 'string', required: true, description: 'Short human-readable task title.' },
       brief: { type: 'string', required: true, description: 'The full original request, verbatim, including constraints and links.' },
-      mode: { type: 'string', enum: MODES, description: 'Execution engine: bmad (interactive, default) or loop (unattended bmad-loop).' },
+      mode: { type: 'string', enum: MODES, description: 'Who builds: bmad (default) = the user is present and tickets are built one at a time with bmad-build; loop = the user asked for an unattended run ("用 loop 模式", "无人值守", "跑完再叫我"). Pick loop only when the user said so.' },
       slug: { type: 'string', description: 'Optional ASCII directory slug; derived from the title when omitted.' },
       name: { type: 'string', description: 'Optional project name shown in the panel; defaults to the title. Use the real deliverable name, not the chat topic.' },
     },
@@ -301,9 +301,14 @@ export function apply(ctx, rawConfig) {
         `BMAD：${scaffold.bmadInstalled ? '_bmad/ 已安装' : '未安装（见告警）'}`,
         ...(scaffold.warnings.length > 0 ? ['', '告警：', ...scaffold.warnings.map((w) => `- ${w}`)] : []),
         '',
-        '下一步：用 working_directory 进入该目录，然后按 mode 执行：',
-        `- bmad 模式：先读 TASK.md；需要拆解时调用 bmad-agent-po，随后 bmad-build 或 bmad-build-auto。`,
-        `- loop 模式：调用 bmad_loop_start({ taskId: "${id}" })。`,
+        '下一步：用 working_directory 进入该目录，先读 TASK.md；需要拆解时调用 bmad-agent-po。',
+        ...(mode === 'loop'
+          ? [`这个项目是 loop 模式（用户要无人值守）：ticket 拆好后调用 bmad_loop_start({ taskId: "${id}" })。`]
+          : [
+            '这个项目是 bmad 模式：用户在场，每一步由用户决定。',
+            ...BMAD_MODE_RULES.map((rule) => `- ${rule}`),
+            `- 用户想无人值守地跑完时调用 bmad_loop_start({ taskId: "${id}" })：它会先请用户确认，同意后项目转为 loop 模式。`,
+          ]),
       ].join('\n')
     },
   }))
@@ -401,7 +406,13 @@ export function apply(ctx, rawConfig) {
         '下一步：用 working_directory 进入该目录，然后：',
         ...(ownAgents ? [] : ['- 建议先用 `bmad-project-context`，让 agent 读懂这个仓库的约定（构建、测试、目录规矩）；它会先给用户看，确认后才写 `AGENTS.md`。']),
         '- 要做的事交给 `bmad-agent-po`（Sofia）拆成 ticket，她会先读相关代码再拆；只是一处符合现有写法的小改，直接 `bmad-build`。',
-        `- 有了 ticket 树，想让它无人值守地做：bmad_loop_start({ taskId: "${record.id}" })。`,
+        mode === 'loop'
+          ? `- 这个项目是 loop 模式（用户要无人值守）：有了 ticket 树就 bmad_loop_start({ taskId: "${record.id}" })。`
+          : [
+            '- 这个项目是 bmad 模式：用户在场，每一步由用户决定。',
+            ...BMAD_MODE_RULES.map((rule) => `  - ${rule}`),
+            `  - 用户想无人值守地跑完时调用 bmad_loop_start({ taskId: "${record.id}" })，它会先请用户确认。`,
+          ].join('\n'),
       ].join('\n')
   }
 
@@ -442,7 +453,15 @@ export function apply(ctx, rawConfig) {
       if (task.status === 'archived') next = '- 项目已归档：先 bmad_task_unarchive。'
       else if (live && (driver = await foreignDriver(task, run, exec)) !== undefined) next = `- ${elsewhereMessage(run, driver)}`
       else if (live) next = '- 有一个没结束的 run：bmad_loop_start 会接着跑，并说明它在等什么。'
-      else next = '- 新需求交给 bmad-agent-po 加进这个项目的 ticket 树；可开工的 ticket 用 bmad-build / bmad-build-auto 做，或用 bmad_loop_start 让 loop 做。'
+      else if (task.mode === 'loop') next = '- 新需求交给 bmad-agent-po 加进这个项目的 ticket 树；这个项目是 loop 模式，可开工的 ticket 用 bmad_loop_start 让 loop 做。'
+      else {
+        next = [
+          '- 新需求交给 bmad-agent-po 加进这个项目的 ticket 树。',
+          '- 这个项目是 bmad 模式：用户在场，每一步由用户决定。',
+          ...BMAD_MODE_RULES.map((rule) => `  - ${rule}`),
+          '  - 用户想无人值守地跑完时调用 bmad_loop_start，它会先请用户确认。',
+        ].join('\n')
+      }
       return [
         describeTask(task),
         '',
@@ -556,6 +575,17 @@ export function apply(ctx, rawConfig) {
       storyPath: found?.ok === true ? found.story_file ?? undefined : undefined,
     }))
     if (gate === null) return undefined
+    return askCard(gate, exec, deadline)
+  }
+
+  /**
+   * Put one card up and wait for the person, at most until `deadline`.
+   * Returns the decision, `{ expired }` when nobody answered in time, or
+   * undefined when no card could be shown (no question service, no answerer,
+   * too little time left), in which case the caller's text gate stands.
+   */
+  async function askCard(gate, exec, deadline) {
+    if (userQuestions === undefined || exec?.agent === undefined) return undefined
     const wait = deadline - Date.now()
     if (!(wait >= GATE_MIN_WAIT_MS)) return undefined
     const expiry = new AbortController()
@@ -668,6 +698,34 @@ export function apply(ctx, rawConfig) {
     ]
   }
 
+  /**
+   * A project's mode says who decided how it is built. `loop` was the user's
+   * choice. `bmad` means a person is present and tickets are built one at a
+   * time, so running them unattended needs the user's word, given once:
+   * consent turns the project to loop mode and is never asked again.
+   *
+   * Returns the text gate when the loop may not start, else undefined. A run
+   * that is already live was released before; a board with nothing left to
+   * build is left to the start itself, which says why. Asked outside the
+   * project lock: a card may wait many minutes.
+   */
+  async function loopConsent(task, args, exec, deadline) {
+    if (task.mode === 'loop' || runIsLive(readRun(task.path))) return undefined
+    const board = await statusTickets(task.path, skillsRoot)
+    const open = board.ok === true ? openTickets(board.data) : []
+    if (open.length === 0) return undefined
+    const gate = loopConsentQuestion(task, open)
+    // Where a card can be shown the person answers it, whatever the caller passed:
+    // `approveLoop` only stands in for the card where there is none.
+    const outcome = await askCard(gate, exec, deadline)
+    let via
+    if (outcome?.decision?.approved === true) via = 'card'
+    else if (outcome === undefined && args.approveLoop === true) via = 'parameter'
+    if (via === undefined) return loopConsentMessage(gate, open, task.id, outcome)
+    await patchTask(task.id, { mode: 'loop', loopConsent: { at: new Date().toISOString(), via } })
+    return undefined
+  }
+
   // A loop tool that ends at a gate asks the person before returning. Approval
   // takes the same path as the approve* parameter, so the run log is identical
   // whichever way the person answered.
@@ -692,7 +750,7 @@ export function apply(ctx, rawConfig) {
           }
           return [result, '', approvedMessage(asked.gate, typeof next === 'string' ? await settle(next) : next)].join('\n')
         }
-        const result = await execute.call(this, args, exec)
+        const result = await execute.call(this, args, exec, deadline)
         return typeof result === 'string' ? settle(result) : result
       },
     }
@@ -718,18 +776,19 @@ export function apply(ctx, rawConfig) {
     parameters: {
       taskId: { type: 'string', required: true, description: 'Task id from bmad_task_init, or found by project name with bmad_task_list.' },
       maxTickets: { type: 'number', description: 'Stop after N tickets (default from plugin config, 5).' },
+      approveLoop: { type: 'boolean', description: 'The user agreed to run this bmad-mode project unattended. Only pass it after a previous call said the project needs the user\'s consent and the user gave it; never on your own. Where DSH can show the user a card, the card decides and this is ignored.' },
       approvePlan: { type: 'boolean', description: 'The user approved the plan of the waiting plan-checkpoint ticket. Only pass it after the user says so; never on your own.' },
       approveDone: { type: 'boolean', description: 'The user checked the landed done_checkpoint ticket. Only pass it after the user says so; never on your own.' },
       takeover: { type: 'boolean', description: 'The user confirmed that the session that drove this run has stopped. Only pass it after a previous call said that session\'s state cannot be read and the user says it has stopped; never on your own.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     timeoutMs: 900_000,
-    async execute(args, exec) {
-      return startOnce(args, exec)
+    async execute(args, exec, deadline) {
+      return startOnce(args, exec, deadline)
     },
   }
 
-  async function startOnce(args, exec) {
+  async function startOnce(args, exec, deadline) {
       const task = await getTask(args.taskId)
       if (task === undefined) throw new ToolArgsError([`unknown task: ${args.taskId}`])
       if (!existsSync(task.path)) throw new ToolArgsError([`项目目录不存在：${task.path}`])
@@ -738,13 +797,15 @@ export function apply(ctx, rawConfig) {
       const depthProblem = reviewDepthProblem(config.worker, ctx.get?.('subagents'))
       if (depthProblem !== undefined) return depthProblem
       exec.signal.throwIfAborted()
+      // BMAD 7.1: a workspace above the repository would move the ticket tree out of it.
+      // Asked before the user is, and before the run is claimed, so a refusal changes nothing.
+      const shared = await workspaceProblem(task.path)
+      if (shared !== undefined) return shared
+      const consent = await loopConsent(task, args, exec, deadline)
+      if (consent !== undefined) return consent
       const release = acquireProject(task.path)
       if (release === undefined) return '该项目已有一次 loop 切换在进行，请稍后再试。'
       try {
-        // BMAD 7.1: a workspace above the repository would move the ticket tree out of it.
-        // Asked before the run is claimed, so a refusal changes nothing.
-        const shared = await workspaceProblem(task.path)
-        if (shared !== undefined) return shared
         const existing = readRun(task.path)
         const claim = runIsLive(existing) ? await claimRun(task, existing, exec, { force: args.takeover === true }) : { ok: true }
         if (!claim.ok) return claim.message
@@ -844,7 +905,7 @@ export function apply(ctx, rawConfig) {
         run.status = 'running'
         delete run.finishedAt
         writeRun(task.path, run, { event: 'plan-approved', ticket: run.current.ref })
-        await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
+        await patchTask(task.id, { status: 'running', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
         return [
           `plan 已确认，继续 run ${run.id} 的 ticket ${run.current.ref}（本轮已完成 ${run.completed.length} 张）。`,
           '',
@@ -898,7 +959,7 @@ export function apply(ctx, rawConfig) {
         delete run.finishedAt
         run.current = ticketState(task, git, picked.ticket)
         writeRun(task.path, run, { event: 'resume-empty', ticket: picked.ticket.ref, ...skippedEvent(picked) })
-        await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
+        await patchTask(task.id, { status: 'running', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
         return afterEpic([
           `继续 run ${run.id} 的 ticket ${picked.ticket.ref}。`,
           ...skippedNote(picked),
@@ -927,7 +988,7 @@ export function apply(ctx, rawConfig) {
         delete run.finishedAt
         delete run.failed
         writeRun(task.path, run, { event: 'resume', ticket: run.current.ref })
-        await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
+        await patchTask(task.id, { status: 'running', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: run.startedAt } })
         return [
           `继续 run ${run.id} 的 ticket ${run.current.ref}（本轮已完成 ${run.completed.length} 张）。`,
           '',
@@ -959,7 +1020,7 @@ export function apply(ctx, rawConfig) {
           owner: exec.agent?.id,
         }
         writeRun(task.path, waiting, { event: kind === 'hitl' ? 'awaiting-hitl' : 'awaiting-plan', ticket: picked.ticket.ref, ...skippedEvent(picked) })
-        await patchTask(task.id, { status: 'awaiting', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null })
+        await patchTask(task.id, { status: 'awaiting', sessionId: exec.agent?.id ?? task.sessionId ?? null })
         return kind === 'hitl'
           ? [`ticket ${picked.ticket.ref} 是 HITL，必须由人完成，loop 不会派发。`, '人工完成或跳过这张 ticket 后，bmad_loop_start 继续。'].join('\n')
           : [...skippedNote(picked), storyWait(picked.ticket.ref)].join('\n')
@@ -976,7 +1037,7 @@ export function apply(ctx, rawConfig) {
         owner: exec.agent?.id,
       }
       writeRun(task.path, run, { event: 'start', ticket: picked.ticket.ref, ...skippedEvent(picked) })
-      await patchTask(task.id, { status: 'running', mode: 'loop', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: at } })
+      await patchTask(task.id, { status: 'running', sessionId: exec.agent?.id ?? task.sessionId ?? null, loop: { runId: run.id, startedAt: at } })
       return [
         ...skippedNote(picked),
         delegate(task, run, picked.ticket),

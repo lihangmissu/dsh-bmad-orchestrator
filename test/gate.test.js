@@ -4,8 +4,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  APPROVE, GATE_QUESTION_ID, HOLD, approvedMessage, gateContext, gateDecision, gateQuestion, heldMessage,
-  expiredMessage, retrospectivePath, retrospectiveVerdict,
+  APPROVE, BMAD_MODE_RULES, GATE_QUESTION_ID, HOLD, approvedMessage, gateContext, gateDecision, gateQuestion, heldMessage,
+  expiredMessage, loopConsentMessage, loopConsentQuestion, retrospectivePath, retrospectiveVerdict,
 } from '../lib/gate.js'
 
 test('an expired card says to wait for 继续跑, not to ask another way', () => {
@@ -84,6 +84,59 @@ test('the result text says what the person decided', () => {
   assert.match(approvedMessage(gate, 'NEXT'), /用户已在审批卡上批准 ticket 1\.3 的 plan[\s\S]*NEXT$/)
   assert.match(heldMessage(gate, { approved: false }), /选择先停在这里[\s\S]*不要自己继续/)
   assert.match(heldMessage(gate, { approved: false, note: '改成 UTF-8' }), /留言：「改成 UTF-8」[\s\S]*按留言处理/)
+})
+
+const OPEN = [
+  { ref: '1.1', title: 'One', plan_checkpoint: true },
+  { ref: '1.2', title: 'Two', hitl: true },
+  { ref: '1.3', title: 'Three' },
+]
+
+test('the loop consent card names the project, lists what a run would build, and only its first option agrees', () => {
+  const gate = loopConsentQuestion({ id: 't-1', title: 'chat topic', name: 'UnitConv CLI' }, OPEN)
+  assert.equal(gate.flag, 'approveLoop')
+  assert.equal(gate.question.id, GATE_QUESTION_ID)
+  assert.match(gate.question.question, /「UnitConv CLI」是 bmad 模式.*3 张 ticket/)
+  assert.equal(gate.question.detail, '- 1.1 One（开工前要你批准）\n- 1.2 Two（要人来做）\n- 1.3 Three')
+  assert.deepEqual(gate.question.options.map((option) => option.label), [APPROVE.loop, HOLD])
+  assert.equal(gateDecision({ answers: [{ id: GATE_QUESTION_ID, selected: [APPROVE.loop] }] }, gate).approved, true)
+  assert.deepEqual(gateDecision({ answers: [{ id: GATE_QUESTION_ID, selected: [], custom: '跑吧' }] }, gate), { approved: false, note: '跑吧' })
+  assert.equal(loopConsentQuestion({ id: 't-1', title: 'Only title' }, OPEN).subject, '「Only title」无人值守地跑')
+})
+
+test('a long board is cut on the card and says how many more there are', () => {
+  const many = Array.from({ length: 34 }, (_, index) => ({ ref: `1.${index + 1}`, title: `T${index + 1}` }))
+  const lines = loopConsentQuestion({ id: 't-1', title: 'Big' }, many).question.detail.split('\n')
+  assert.equal(lines.length, 31)
+  assert.equal(lines.at(-1), '- …还有 4 张')
+})
+
+test('without consent the result says nothing started and how the user can agree, and never invites the model to agree', () => {
+  const gate = loopConsentQuestion({ id: 't-1', title: 'Demo' }, OPEN)
+  const asked = loopConsentMessage(gate, OPEN, 't-1', undefined)
+  assert.match(asked, /是 bmad 模式/)
+  assert.match(asked, /没有启动，也没有改动任何东西/)
+  assert.match(asked, /- 1\.3 Three/)
+  assert.match(asked, /bmad_loop_start\(\{ taskId: "t-1", approveLoop: true \}\)/)
+  assert.match(asked, /不要代为同意/)
+  const held = loopConsentMessage(gate, OPEN, 't-1', { decision: { approved: false, note: '先做第一张给我看' } })
+  assert.match(held, /留言：「先做第一张给我看」/)
+  assert.match(held, /在当前会话里用 bmad-build 做 ticket 1\.1/)
+  assert.match(held, /plan 给他看，他批准后再实现/)
+  assert.match(held, /不要把整张 ticket 交给 subagent/)
+  assert.match(asked, /在当前会话里用 bmad-build 做 ticket 1\.1.*不要把整张 ticket 交给 subagent/)
+  assert.doesNotMatch(held, /approveLoop/, 'a person who said no is not asked again through the parameter')
+  assert.match(loopConsentMessage(gate, OPEN, 't-1', { decision: { approved: false } }), /选择先停在这里/)
+  const expired = loopConsentMessage(gate, OPEN, 't-1', { expired: 14 })
+  assert.match(expired, /等了约 14 分钟没人回答/)
+  assert.match(expired, /不要代为同意，也不要自己传 approveLoop/)
+})
+
+test('bmad mode keeps the user in charge: wait for their word, build in this session, never hand a ticket to a subagent', () => {
+  const rules = BMAD_MODE_RULES.join('\n')
+  assert.match(rules, /讲给用户，然后停下，等用户说开始；不要自己开工/)
+  assert.match(rules, /在当前会话里用 bmad-build 做一张：plan 给用户看，用户批准后再实现/)
+  assert.match(rules, /不要把整张 ticket 交给 subagent：它问不到用户，等于无人值守/)
 })
 
 test('the retrospective path and verdict match what bmad-retrospective writes', () => {

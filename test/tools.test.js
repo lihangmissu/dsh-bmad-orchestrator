@@ -382,6 +382,10 @@ test('bmad_task_get tells a new session how to add work to a finished project', 
   const detail = await tools.get('bmad_task_get').execute({ taskId: 't-tool' }, other)
   assert.match(detail, /working_directory 进入项目目录/)
   assert.match(detail, /交给 bmad-agent-po 加进这个项目的 ticket 树/)
+  // t-tool is a bmad-mode project: the session is told the user decides each step.
+  assert.match(detail, /bmad 模式：用户在场，每一步由用户决定/)
+  assert.match(detail, /然后停下，等用户说开始/)
+  assert.match(detail, /不要把整张 ticket 交给 subagent/)
 })
 
 test('bmad_task_adopt refuses what it cannot adopt safely and never registers a repository twice', async () => {

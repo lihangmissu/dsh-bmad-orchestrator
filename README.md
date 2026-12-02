@@ -43,6 +43,17 @@ agent 会建项目，请 Sofia 规划出 epic 和 ticket。之后有两种做法
 | `bmad`（默认） | 你 | 你在对话里带着 agent，用 `bmad-build` 一张张做。`bmad-build-auto` 不提问直接做，BMAD 把它定位成给编排器用的无人值守 worker，有人在场时建议用 `bmad-build` |
 | `loop` | 插件 | 说「跑起来」：插件挑下一张 ticket → 新的 subagent 用 `bmad-build-auto` 做完 → 验收、合成一个提交、标完成 → 下一张 |
 
+`bmad` 模式下每一步都等你：ticket 拆好后 agent 讲给你听，然后停下；你说开始，它在当前对话里做一张——
+先把 plan 给你看，你批准了才写代码，做完讲结果，再等你说下一张。写代码和评审仍然由 `bmad-build` 派的 subagent 完成，
+但整张 ticket 不会交给 subagent 去做（subagent 问不到你，那就成了无人值守）。
+
+模式是你定的，agent 不能自己换：
+
+- 一开始就说「用 loop 模式做」，项目就是 `loop`，规划完直接开跑。
+- 没说，项目就是 `bmad`。这时 agent 想启动 loop，会先弹一张确认卡，列出要做的 ticket；
+  你点「同意，无人值守地跑」才开跑，项目转成 `loop`，以后不再问。点「先停在这里」就保持 `bmad`，
+  也可以直接在卡片上写想怎么做。
+
 loop 开跑前，项目要有一个当前 initiative 和 ticket 树；缺了工具会直接告诉你，不会去猜。
 
 ### 在已有项目上接着做

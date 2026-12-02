@@ -18,7 +18,7 @@
 | `bmad_task_adopt` | 把用户已有的 git 仓库原地接入（见[接入已有仓库](#adopt)）。返回任务 id；同一个仓库再调一次返回已有的那个。 |
 | `bmad_task_list` / `bmad_task_get` / `bmad_task_finish` | 任务登记（列出看板上的项目名，用户按名字说的项目靠它找到）、项目内容（另含 ticket 进度、run 状态，以及在当前会话里怎么接着做）、收尾总结。`finish` 还会改写 `TASK.md`（状态 → `done`；结果 ← 总结，但只在结果还是占位文字时才写，agent 自己写好的不会被覆盖），并单独提交这个文件；loop 还在跑，或还有 ready / blocked / refined 的 ticket 时拒绝收尾。 |
 | `bmad_task_rename` / `bmad_task_archive` / `bmad_task_unarchive` | 看板里显示的名字；归档只是隐藏项目，文件都在，并记下 `previousStatus`；取消归档恢复原状态。 |
-| `bmad_loop_start` | 挑下一张可以开工的 ticket（`tickets.py next`），记下 git 基线，返回 worker 提示词和运行它的 `subagent` 调用。 |
+| `bmad_loop_start` | `bmad` 模式的项目先请用户同意无人值守（确认卡；弹不了卡片时是文字说明加 `approveLoop`），同意后项目转 `loop` 模式，只问一次。然后挑下一张可以开工的 ticket（`tickets.py next`），记下 git 基线，返回 worker 提示词和运行它的 `subagent` 调用。 |
 | `bmad_loop_checkpoint` | 验收工作（基线以来的 git 变化、验证命令），要求 plan 是 `built` / `done` 且评审镜头跑过；技能建议复审时派一个新的复审；把 `deferred:` 收进 `deferred-work.md`；把这张 ticket 合成一个提交；通过 `tickets.py mark` 标 `done`（并读回确认）；然后返回下一张 ticket 或运行总结。gate：`hitl` 停靠；`plan_checkpoint` ticket 等 `bmad_loop_start({ approvePlan: true })`（细化过的看 story 文件，没细化的在规划腿之后看 plan）；`done_checkpoint` ticket 落地后等 `approveDone: true`；epic 的最后一张进入 [epic 收尾](#epic-boundary)。plan 和 done gate 还会弹审批卡（见[审批卡](#approval-cards)）。跑完给出交接报告。 |
 | `bmad_loop_state` | run 状态、已完成的 ticket、当前 ticket、剩余队列。 |
 | `bmad_loop_stop` | 停止 run，不给当前 ticket 打标记。 |
@@ -28,6 +28,10 @@
 
 ```
 bmad_loop_start
+  → 项目是 bmad 模式、还有没做完的 ticket、没有在跑的 run？
+      能弹卡片   → 确认卡列出这些 ticket；同意 → 项目转 loop 模式，往下走
+                   没同意 / 没人回答 → 不启动，什么都不改，项目保持 bmad 模式
+      弹不了卡片 → 返回文字说明，等用户同意后带 approveLoop 再调
   → tickets.py next        （ready_to_start / in_progress，遵守阻塞关系）
   → 取 ready_to_start 的第一张（BMAD 无人值守指南）：
       hitl                      → 跳过并说明，取下一张；只剩 hitl 时 run 等人
@@ -261,6 +265,8 @@ bmad_task_adopt
 - 新项目会得到 `_bmad/custom/bmad-build-auto.toml`，里面是 `review = "auto"`（BMAD 自己的默认是 `quick`）：技能给 `oneshot` 改动跑 quick 镜头，给 `full` 改动跑 thorough 镜头。没有这个文件的项目，下一次 `bmad_loop_start` 时补上，git 跟踪它的话单独提交。这个文件属于 BMAD 的定制层；已有的文件插件从不改写。
 - 项目要用自己的 BMAD 配置。BMAD 7.1 起，上层目录里的 `_bmad/`、或 `git config bmad.workspace` 指向的工作区，会被仓库继承（多仓库共用一套配置和产出目录）。新建的项目带着 `_bmad/custom/config.toml`（`[core] standalone = true`，BMAD 自己的开关），不受影响。接入的仓库要不要共用工作区是用户的事，插件不替他改：`core.output_folder` 或 `core.active_initiative` 来自上层时，`bmad_task_adopt` 和 `bmad_loop_start` 拒绝并说明原因——ticket 树在仓库外面，loop 没法校验和提交，看板也读不到。判断方法是问 BMAD 两次（`resolve_config.py` 带和不带 `--no-workspace`），不在插件里重写它的查找规则。1.2.0 之前建的项目没有这一行，上层真的出现 `_bmad/` 时才会被拦下，按提示加上即可。
 - `approvePlan` / `approveDone` 只能由用户决定，这一点靠提示词约束，不是强制：工具分辨不出是谁决定传这个参数的。只有审批卡这条路径能保证是人在回答。
+- `bmad` 模式的「用户在场」靠提示词约束，不是强制。有人在场的构建走的是 BMAD 自己的 `bmad-build`，不经过插件的工具，插件也拦不住宿主的 `subagent`。插件能做的是在每个提到模式的地方用同一段话（`lib/gate.js` 的 `BMAD_MODE_RULES`）写明三条：拆完 ticket 停下等用户说开始；在当前会话里用 `bmad-build` 一张张做，plan 给用户批准后再实现；不要把整张 ticket 交给 subagent（它问不到用户，会跳过 `bmad-build` 的 plan 审批）。这段话出现在系统提示词、`bmad_task_init` / `bmad_task_adopt` / `bmad_task_get` 的回复、新项目的 `AGENTS.md` 和确认卡被拒后的回复里。1.3.0 之前建的项目，`AGENTS.md` 里还是旧的说法。
+- 项目的模式（`bmad` / `loop`）记在任务登记里，只在两处写入：建项目 / 接入时，和用户同意无人值守时（同时记下 `loopConsent`：时间，以及是卡片还是参数）。`bmad` 模式的项目第一次 `bmad_loop_start` 要用户同意；能弹卡片时只认卡片，传了 `approveLoop` 也照样弹，所以在 DSH 窗口里一定是人点的。弹不了卡片的环境（没有提问服务）才认 `approveLoop`，那里和 `approvePlan` 一样靠提示词约束。同意在项目锁之外问（卡片可能等十几分钟），拿到同意之前不认领 run、不提交任何东西。已经有 run 在跑、或者看板上没有没做完的 ticket 时不问。`TASK.md` 里的「执行模式」是建项目时写的，之后不跟着改，以 `bmad_task_get` 和看板为准。
 - ticket 落地会改写**本地**历史：基线以来技能的提交和 WIP 提交合成一个提交，原来的 commit id 都会变（ticket 总结里引用的 id 会改写成新的那个）。作者是仓库身份加 `(BMAD)`，没配身份时是 `BMAD Loop <bmad-loop@local>`。**已推送的提交从不改写**：基线以来有任何一个提交在远端分支上，就不合并、不 amend，原样保留，在上面加一个带 `Bmad-Ticket` 的 ticket 提交；失败尝试要回滚时也不 reset，run 暂停等人处理。git 答不上来时按「已推送」处理。
 - 深度预检相信宿主：没有 subagent 服务，或 `resolveMaxDepth()` 没返回值、抛异常时，跳过检查；subagent 工具自己配置里显式写的 `maxDepth` 优先于宿主设置。如果深度实际是 1，`bmad-build-auto` 开不了评审 subagent 就会 HALT，worker 报告这个 HALT，而不是交回一张做完的 ticket。
 - 读 plan 的 frontmatter 需要 `uv`（用 PyYAML 运行 `lib/plan_fields.py`）；项目本来就要 `uv` 才能跑 `tickets.py`。

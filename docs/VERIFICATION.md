@@ -6,8 +6,8 @@
 
 | 命令 | 覆盖范围 | 结果 |
 |---|---|---|
-| `npm run test:all` | 发布 gate：先跑 `npm run check`（检查每个模块），再跑下面三行和两套 e2e 测试（[端到端 loop](#end-to-end-loop-110)） | **passed (2026-12-01)** |
-| `node --test` | 255 个 unit/contract/tool 测试（1.2.0，自带 BMAD 7.1.0）。1.1.0 新增：通过真实 PyYAML 解析的 plan 字段、frontmatter 解析、lens/评审决策与 `review` 设置、initiative 固定、deferred 台账、WIP squash、升级建议、未解决的结果、规划段 prompt、审批卡片（`test/gate.test.js`，以及 `test/tools.test.js` 中的卡片处理）、待我处理（`test/inbox.test.js`，带 subagent 的服务端收件箱）、交回报告（`test/handback.test.js`）、测试脚本篡改（`test/verify.test.js`）、`bmad-build-auto` 覆盖（`test/scaffold.test.js`）、TASK.md 结果 处理（`test/taskfile.test.js`），通过工具触发的深度拒绝、跨会话接手与防重复推进（`test/lease.test.js` 的驱动者规则真值表，`test/tools.test.js` 的空闲/已不在/判断不了三种接手、锁内按盘上 run 判断、停止、不重复弹卡）、不改写已推送的提交与提交身份（`test/git.test.js`，带裸远端仓库），以及接入已有仓库的检查与复用（`test/scaffold.test.js`、`test/tools.test.js`）、子进程编码（`test/loop.test.js`：GBK 输出被拒、跨块的 UTF-8、中文路径和引号、用户环境不被改动、没有 stdin、超时后进程树（包括工具起的子进程）先退出再返回、输出上限、用户配置了别的 git 日志编码时仍是 UTF-8、找不到命令算环境故障；多行 verify 命令拆成多条在 `test/verify.test.js`）。`test/review.test.js` 已随插件自带的 review 文件一起删除。原有的 0.x 覆盖：任务注册表、skills 根目录解析、进度汇总器、run 持久化、worktree 证据、状态守卫、resume 固定、干净启动、环境故障、verify 引号处理、委派 prompt、TASK.md 同步、面板客户端契约、**看板聚合**、**内置 skill 的 frontmatter/目录/provider**、**历史会话匹配**，以及**通过桩化的 `dsh-tools` 驱动的工具处理器** | **253 passed / 0 failed** |
+| `npm run test:all` | 发布 gate：先跑 `npm run check`（检查每个模块），再跑下面三行和两套 e2e 测试（[端到端 loop](#end-to-end-loop-110)） | **passed (2026-12-02)** |
+| `node --test` | 260 个 unit/contract/tool 测试（1.3.0，自带 BMAD 7.1.0）。1.1.0 新增：通过真实 PyYAML 解析的 plan 字段、frontmatter 解析、lens/评审决策与 `review` 设置、initiative 固定、deferred 台账、WIP squash、升级建议、未解决的结果、规划段 prompt、审批卡片（`test/gate.test.js`，以及 `test/tools.test.js` 中的卡片处理）、待我处理（`test/inbox.test.js`，带 subagent 的服务端收件箱）、交回报告（`test/handback.test.js`）、测试脚本篡改（`test/verify.test.js`）、`bmad-build-auto` 覆盖（`test/scaffold.test.js`）、TASK.md 结果 处理（`test/taskfile.test.js`），通过工具触发的深度拒绝、跨会话接手与防重复推进（`test/lease.test.js` 的驱动者规则真值表，`test/tools.test.js` 的空闲/已不在/判断不了三种接手、锁内按盘上 run 判断、停止、不重复弹卡）、不改写已推送的提交与提交身份（`test/git.test.js`，带裸远端仓库），以及接入已有仓库的检查与复用（`test/scaffold.test.js`、`test/tools.test.js`）、子进程编码（`test/loop.test.js`：GBK 输出被拒、跨块的 UTF-8、中文路径和引号、用户环境不被改动、没有 stdin、超时后进程树（包括工具起的子进程）先退出再返回、输出上限、用户配置了别的 git 日志编码时仍是 UTF-8、找不到命令算环境故障；多行 verify 命令拆成多条在 `test/verify.test.js`）。`test/review.test.js` 已随插件自带的 review 文件一起删除。原有的 0.x 覆盖：任务注册表、skills 根目录解析、进度汇总器、run 持久化、worktree 证据、状态守卫、resume 固定、干净启动、环境故障、verify 引号处理、委派 prompt、TASK.md 同步、面板客户端契约、**看板聚合**、**内置 skill 的 frontmatter/目录/provider**、**历史会话匹配**，以及**通过桩化的 `dsh-tools` 驱动的工具处理器** | **253 passed / 0 failed** |
 | `node scripts/integration.mjs` | 针对一个**真实的** BMAD v7 项目跑完整的确定性核心：`bmad setup` → 初始提交 → ticket 树 → `tickets.py next` → “没有工作则失败 / 未跟踪的工作则通过”证据检查 → 提交 → `tickets.py mark done` → **拒绝未知 ref** → 进度汇总 → run/journal → **面板概览 + 项目详情路由** | **all checks passed** |
 
 集成测试会打印每一步；预期的结尾输出如下：
@@ -71,8 +71,10 @@ done 审批卡片，卡片被批准后继续了 run，提交了 epic 回顾，�
 | 真实模型跑完一个包含两个 epic 的项目 | 真实运行（见上面两节）都只有一个 epic；后续评审和 `deferred:` 台账已在真实运行里见过，跨 epic 的 `after` 放行还没有 | 在 DSH 窗口中端到端跑一个包含两个 epic 的项目 |
 | 通过 Sofia 关闭 epic 边界 | 收尾是通过编辑 epic 文件模拟的 | 在 epic 边界处让 `bmad-agent-po` 关闭该 epic，检查 run 是否继续 |
 | 细化后的 `plan_checkpoint` story 卡片，以及 1.1.1 的挑选顺序 | 窗口中只见过规划段的 plan 卡片；「排在最前面的 `plan_checkpoint` 让 run 停下、`hitl` 被跳过并写明」只有 e2e 覆盖 | 给排在最前面的一张细化后的 ticket 设置 `plan_checkpoint = true`（或 `hitl = true`），后面留一张普通 ticket，然后启动 loop |
-| BMAD 7.1.0 下的真实 run | 真实 DSH 窗口里的两轮都跑在 7.0.0 上；7.1.0 只有自动测试（真实 `setup.py`、`tickets.py`、`resolve_config.py`） | 重启 DSH 后新建一个小项目跑完一个 epic |
+| BMAD 7.1.0 下关闭 epic | 7.1.0 上的真实 run（`unitconv-cli`，2026-12-01 至 12-02）跑完了一个 epic 的 3 张 ticket：每张一个提交；做第 3 张时会话断了，新会话接手，半成品不计尝试；到 epic 边界后回顾写好并提交（`accepted-with-open-items`），run 停下等用户。用户在这里停了，没有走到 Sofia 关闭 epic | 在那个会话里说「继续跑」，让 Sofia 关闭 epic，检查 run 是否收尾 |
 | 共享工作区的拦截提示 | `bmad_task_adopt` 和 `bmad_loop_start` 的拒绝只有单元和 e2e 覆盖，没在窗口里看过模型怎么转述 | 在一个带 `_bmad/` 的目录下放一个仓库，说「把它接进 BMAD」 |
+| 无人值守确认卡（1.3.0） | 只有单元和 e2e 覆盖（卡片用桩服务回答），没在真实窗口里见过卡片、也没见过模型拿到「没同意」之后怎么做 | 重启 DSH，新建一个项目但不说 loop；规划完看是否弹出「BMAD 无人值守」卡片，分别试「先停在这里」和「同意」 |
+| `bmad` 模式下 agent 一直等用户（1.3.0） | 靠提示词约束，自动测试只能测提示词里有这三条。真实窗口里见过一次（`guess-number-cli`，2026-12-02，DeepSeek-V4.1-Flash）：拆完 2 张 ticket 停下等用户说开始；`bmad-build` 在主对话里跑，plan 给出三个选项后停下；用户批准后才派实现 subagent。改之前的一次运行里，agent 拆完没等用户，就把整张 ticket 交给了一个 subagent，subagent 以「委托方已授权」为由跳过了 plan 审批。还没见过的：做完一张后停下等用户说下一张；别的模型；新会话接手一个做到一半的 `bmad` 模式项目时会不会先问（见过一次没问就接着做） | 把一个 `bmad` 模式的项目做完两张 ticket，看每张之间是否等你 |
 | 在窗口中过期的卡片 | 只用模拟计时器覆盖过 | 让一张卡片 15 分钟无人回答 |
 | 面板的 打开会话 / subagent 按钮 | 需要宿主的导航服务 | 在面板中打开一个正在运行的项目，点击这些按钮 |
 | 接入已有仓库 | 真实 `bmad setup` 已在 e2e 里装进临时仓库；模型能否从一句话走到 `bmad_task_adopt`、再到 `bmad-project-context` 和 Sofia 还没看过 | 在 DSH 里说「把 D:\code\某个仓库 接进 BMAD」，跟着走一遍 |
@@ -128,7 +130,7 @@ done 审批卡片，卡片被批准后继续了 run，提交了 epic 回顾，�
 | verify 命令忽略中止 | 命令预期在工具预算内完成；杀掉进程树的工作推迟到与 worktree 隔离一起做。 |
 | 脚手架的回答硬编码为 BMAD 当前的两个问题 | 对 BMAD 7.1.0 是正确的（待答的仍是这两个问题）；等某个 BMAD 版本改变 `--list-config-questions` 时再重新审视。 |
 | 在这个 profile 的补丁中，`projectsRoot` 默认为 `D:\...` | 这是这台机器选定的根目录，不是随发布提供的默认值。 |
-| loop 运行时会改写任务的 `mode` | 面板显示最近一次运行的引擎；声明的 mode 仅供参考。 |
+| loop 运行时会改写任务的 `mode` | 已在 1.3.0 中被取代：mode 有约束力，只在建项目 / 接入时和用户同意无人值守时写入；`bmad` 模式的项目启动 loop 前要用户同意。 |
 | 工具层没有自动化测试 | 已在 0.6.5 中被取代：`test/tools.test.js` 把插件复制到一个桩化的 `@deepseek-ai/dsh-tools` 旁边，驱动真实的处理器。 |
 
 ## 由评审驱动的测试（0.6.4 / 0.6.5）

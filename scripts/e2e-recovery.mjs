@@ -12,6 +12,9 @@
  *  - a host subagent depth below 2 refuses a subagent loop;
  *  - follow-up reviews stop at maxReviewCycles and land with a warning;
  *  - switching active_initiative mid-run pauses instead of moving trees;
+ *  - a bmad-mode project is not run unattended until the user agrees, once: without a card the
+ *    loop refuses and changes nothing, `approveLoop` or the card turns the project to loop mode,
+ *    and a card that agrees carries on to the next gate in the same call;
  *  - a new project ignores a BMAD workspace above it (7.1 `core.standalone`); a repository that
  *    inherits its output folder from one is refused before a run is created;
  *  - an unrefined plan_checkpoint ticket is planned first and waits for approval;
@@ -67,7 +70,7 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
  * A fresh plugin instance with its own config, and a planned two-ticket project.
  * `secondEpic` puts ticket Two in its own epic; `questions` stands in for DSH's card service.
  */
-async function plannedProject(title, config, { subagents, agents, oneEntry = [], oneLeaf = [], twoEntry = [], twoLeaf = [], secondEpic = false, standalone = false, questions } = {}) {
+async function plannedProject(title, config, { subagents, agents, oneEntry = [], oneLeaf = [], twoEntry = [], twoLeaf = [], secondEpic = false, standalone = false, questions, mode = 'loop' } = {}) {
   const tools = new Map()
   const ctx = {
     get: (service) => (service === 'subagents' ? subagents : undefined),
@@ -85,9 +88,12 @@ async function plannedProject(title, config, { subagents, agents, oneEntry = [],
   const call = (name, args) => tools.get(name).execute(args, exec)
   const callAs = (session, name, args) => tools.get(name).execute(args, { ...exec, agent: { id: session } })
 
-  const init = await call('bmad_task_init', { title, brief: title, mode: 'loop' })
+  const init = await call('bmad_task_init', { title, brief: title, mode })
   const taskId = /t-[a-z0-9-]+/.exec(init)?.[0]
   if (taskId === undefined) throw new Error(`bmad_task_init failed: ${init}`)
+  // The reply names the project's mode and what it asks of the session, and only that mode's.
+  const attended = init.includes('等用户说开始') && init.includes('不要把整张 ticket 交给 subagent')
+  if (attended !== (mode === 'bmad')) throw new Error(`bmad_task_init described the wrong mode for a ${mode} project: ${init}`)
   const dir = JSON.parse(await readFile(join(home, 'orchestrator', 'tasks.json'), 'utf8')).tasks[taskId].path
   const git = (...args) => spawnSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@local', ...args], { cwd: dir, encoding: 'utf8' })
   const planWriter = (ticketOf) => async (ref, status, extra = []) => {
@@ -267,6 +273,66 @@ async function plannedProject(title, config, { subagents, agents, oneEntry = [],
   const refused = await call('bmad_loop_start', { taskId })
   assert(refused.includes('initiative-r'), `start resumed on another initiative: ${refused}`)
   console.log('· active_initiative switch mid-run paused and refused to resume elsewhere')
+}
+
+const taskRecord = async (taskId) => JSON.parse(await readFile(join(home, 'orchestrator', 'tasks.json'), 'utf8')).tasks[taskId]
+
+{
+  // A project's mode says who decided how it is built. In bmad mode the user is present, so the
+  // loop does not start on the model's own call: it says so, lists the tickets and changes nothing.
+  const { call, taskId, dir, git } = await plannedProject('Mode consent', { autoVerify: false }, { mode: 'bmad' })
+  const asked = await call('bmad_loop_start', { taskId })
+  assert(asked.includes('是 bmad 模式') && asked.includes('- 1.1 One') && asked.includes('- 1.2 Two') && asked.includes('approveLoop: true') && !asked.includes('subagent('),
+    `a bmad-mode project was run unattended without the user's consent: ${asked}`)
+  assert(readRun(dir) === undefined, 'a run was created before the user agreed')
+  assert((await taskRecord(taskId)).mode === 'bmad', 'the project left bmad mode without consent')
+  assert(git('log', '-1', '--format=%s').stdout.trim() === 'chore: scaffold project' && git('status', '--porcelain').stdout.includes('_bmad-output/'),
+    'the refused start committed something')
+  const agreed = await call('bmad_loop_start', { taskId, approveLoop: true })
+  assert(agreed.includes('subagent(') && readRun(dir).current?.ref === '1.1', `the user's consent did not start the loop: ${agreed}`)
+  const record = await taskRecord(taskId)
+  assert(record.mode === 'loop' && record.loopConsent?.via === 'parameter', `consent was not recorded on the project: ${JSON.stringify(record.loopConsent)}`)
+  await call('bmad_loop_stop', { taskId })
+  const again = await call('bmad_loop_start', { taskId })
+  assert(again.includes('subagent(') && !again.includes('是 bmad 模式'), `a project already in loop mode was asked again: ${again}`)
+  console.log('· a bmad-mode project refused an unasked loop and changed nothing; the user\'s consent started it, once')
+}
+
+{
+  // With DSH's card service the person is asked directly. Holding keeps bmad mode and passes the note on;
+  // agreeing starts the loop, and the first ticket's plan card is asked in the same call.
+  const questions = {
+    asked: [],
+    answers: [],
+    async ask({ questions: [question] }) {
+      this.asked.push(question)
+      return { answers: [{ id: question.id, ...this.answers.shift()(question) }] }
+    },
+  }
+  const hold = () => ({ selected: [], custom: '先做第一张给我看' })
+  const approve = (question) => ({ selected: [question.options[0].label] })
+  const { call, taskId, dir, git } = await plannedProject('Mode card', { autoVerify: false }, {
+    mode: 'bmad',
+    oneEntry: ['plan_checkpoint = true'],
+    oneLeaf: ['type: story', 'id: 1', 'title: One', 'refined: true'],
+    questions,
+  })
+  git('add', '-A'); git('commit', '-q', '-m', 'plan')
+  questions.answers.push(hold)
+  // The card is the person's answer: a caller passing approveLoop does not get past it.
+  const held = await call('bmad_loop_start', { taskId, approveLoop: true })
+  assert(questions.asked.length === 1 && questions.asked[0].header === 'BMAD 无人值守' && questions.asked[0].detail.includes('- 1.1 One（开工前要你批准）'),
+    `the consent card was not asked or did not list the tickets: ${JSON.stringify(questions.asked)}`)
+  assert(held.includes('留言：「先做第一张给我看」') && held.includes('bmad-build') && !held.includes('approveLoop') && readRun(dir) === undefined,
+    `holding on the consent card did not keep the project in bmad mode: ${held}`)
+  assert((await taskRecord(taskId)).mode === 'bmad', 'holding on the card changed the mode')
+  questions.answers.push(approve, approve)
+  const started = await call('bmad_loop_start', { taskId })
+  assert(questions.asked.length === 3 && questions.asked[2].header === 'BMAD plan 审批', `the plan card did not follow the consent card: ${questions.asked.map((question) => question.header)}`)
+  assert(started.includes('subagent(') && readRun(dir).status === 'running' && readRun(dir).current?.ref === '1.1', `agreeing on both cards did not dispatch 1.1: ${started}`)
+  const record = await taskRecord(taskId)
+  assert(record.mode === 'loop' && record.loopConsent?.via === 'card', `the card's consent was not recorded: ${JSON.stringify(record.loopConsent)}`)
+  console.log('· the consent card held with a note, then agreed: the loop started and the plan card followed in the same call')
 }
 
 {
